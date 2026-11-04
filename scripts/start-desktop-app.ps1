@@ -1,6 +1,7 @@
 param(
     [ValidateSet("coding", "graph", "assistant")]
     [string]$View = "coding",
+    [int]$Port = 18080,
     [int]$Width = 1600,
     [int]$Height = 980,
     [switch]$ForceRestart
@@ -8,7 +9,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $JarvisRoot = Split-Path $PSScriptRoot -Parent
-$TargetUrl = "http://127.0.0.1:18080/#$View"
+$TargetUrl = "http://127.0.0.1:$Port/#$View"
 $ProfileDir = Join-Path $JarvisRoot "data\desktop-coding-profile"
 
 if (-not (Test-Path -LiteralPath $ProfileDir)) {
@@ -16,13 +17,13 @@ if (-not (Test-Path -LiteralPath $ProfileDir)) {
 }
 
 Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host "       JARVIS Desktop Studio (View: $View)" -ForegroundColor Cyan
+Write-Host "       JARVIS Desktop Studio (Port: $Port, View: $View)" -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 
-# 1. Health check backend on port 18080
+# 1. Health check backend on port $Port
 $backendReady = $false
 try {
-    $conn = New-Object System.Net.Sockets.TcpClient("127.0.0.1", 18080)
+    $conn = New-Object System.Net.Sockets.TcpClient("127.0.0.1", $Port)
     $conn.Close()
     $backendReady = $true
 } catch {
@@ -30,15 +31,15 @@ try {
 }
 
 if (-not $backendReady -or $ForceRestart) {
-    Write-Host "[*] Launching JARVIS backend in background..." -ForegroundColor Yellow
-    Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot/run.ps1`"" -WindowStyle Minimized
+    Write-Host "[*] Launching JARVIS backend on port $Port in background..." -ForegroundColor Yellow
+    Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot/run.ps1`" -Port $Port" -WindowStyle Minimized
     
-    Write-Host "[*] Waiting for backend to bind port 18080..." -ForegroundColor Yellow
+    Write-Host "[*] Waiting for backend to bind port $Port..." -ForegroundColor Yellow
     $retries = 30
     while ($retries -gt 0) {
         Start-Sleep -Seconds 1
         try {
-            $conn = New-Object System.Net.Sockets.TcpClient("127.0.0.1", 18080)
+            $conn = New-Object System.Net.Sockets.TcpClient("127.0.0.1", $Port)
             $conn.Close()
             $backendReady = $true
             break
@@ -48,12 +49,12 @@ if (-not $backendReady -or $ForceRestart) {
     }
     
     if (-not $backendReady) {
-        Write-Warning "Backend did not respond in time. Proceeding with launch attempt..."
+        Write-Warning "Backend did not respond in time on port $Port. Proceeding with launch attempt..."
     } else {
-        Write-Host "[+] JARVIS Backend online!" -ForegroundColor Green
+        Write-Host "[+] JARVIS Backend online on port $Port!" -ForegroundColor Green
     }
 } else {
-    Write-Host "[+] JARVIS Backend is already active on port 18080." -ForegroundColor Green
+    Write-Host "[+] JARVIS Backend is already active on port $Port." -ForegroundColor Green
 }
 
 # 2. Locate Chromium binary

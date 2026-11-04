@@ -15,5 +15,8 @@ $env:LLAMA_ARG_CACHE_RAM = '0'
 $JarvisSharedModels = [Environment]::GetEnvironmentVariable('OLLAMA_MODELS','User')
 if ($JarvisSharedModels) { $env:OLLAMA_MODELS = $JarvisSharedModels }
 Write-Host 'Starting local Ollama with one loaded model. Ctrl+C stops this runtime.'
+
+# Ollama logs INFO/DEBUG lines to standard error; prevent PowerShell Stop preference from killing it
+$ErrorActionPreference = 'Continue'
 & $JarvisOllama serve
 if ($LASTEXITCODE -ne 0) { throw 'Ollama stopped with an error. Check whether another instance already owns port 11434.' }

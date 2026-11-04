@@ -35,9 +35,12 @@ import type { McpChallenge } from "@/components/modals/McpApprovalModal";
 import type { ActiveView } from "@/types/navigation";
 
 const STARTERS = [
-  "Explain a concept",
-  "Help me write something",
-  "Think through a problem",
+  "Explain how this codebase is structured",
+  "Help me debug an issue in my code",
+  "Write a Python script that processes CSV files",
+  "What can you do with the Coding Agent?",
+  "Search the web for the latest AI news",
+  "Analyze my desktop screen and suggest improvements",
 ];
 
 export default function App() {
@@ -148,6 +151,47 @@ export default function App() {
     };
     window.addEventListener("hashchange", handleHash);
     return () => window.removeEventListener("hashchange", handleHash);
+  }, []);
+
+  // Regenerate last user turn
+  useEffect(() => {
+    const handler = () => {
+      const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+      if (lastUser && !active.current && connected) {
+        sendText(lastUser.content, undefined, lastUser.imageUrl).catch(() => {});
+      }
+    };
+    window.addEventListener('jarvis_regenerate_last', handler);
+    return () => window.removeEventListener('jarvis_regenerate_last', handler);
+  }, [messages, connected]);
+
+  // Read aloud event
+  useEffect(() => {
+    const handler = (e: any) => {
+      const text = e.detail?.text;
+      if (text && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const cleanText = text
+          .replace(/<think>[\s\S]*?<\/think>/g, '')
+          .replace(/```[\s\S]*?```/g, 'Code block omitted.')
+          .trim();
+        if (cleanText) {
+          const utt = new SpeechSynthesisUtterance(cleanText);
+          utt.rate = 1.05;
+          utt.pitch = 1.0;
+          window.speechSynthesis.speak(utt);
+        }
+      }
+    };
+    window.addEventListener('jarvis_read_aloud', handler);
+    return () => window.removeEventListener('jarvis_read_aloud', handler);
+  }, []);
+
+  // Open settings event
+  useEffect(() => {
+    const handler = () => setActiveView('settings');
+    window.addEventListener('jarvis_open_settings', handler);
+    return () => window.removeEventListener('jarvis_open_settings', handler);
   }, []);
   const [conversationsDrawerOpen, setConversationsDrawerOpen] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | undefined>(undefined);
@@ -514,6 +558,7 @@ export default function App() {
           onToggleMobileNav={() => setMobileNav(!mobileNav)}
           onOpenHud={() => setHudOpen(true)}
           onOpenSavedChats={() => setConversationsDrawerOpen(true)}
+          modelName={health?.model ?? ""}
         />
 
         {error && (
@@ -531,7 +576,7 @@ export default function App() {
 
         {checkingSession ? (
           <section className="connection-screen">
-            <p>Connecting to local JARVIS…</p>
+            <p>Connecting to local JARVISâ€¦</p>
           </section>
         ) : !connected ? (
           <ConnectionScreen

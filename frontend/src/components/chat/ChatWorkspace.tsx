@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type React from "react";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Zap, Code2, Globe, Brain } from "lucide-react";
 import type { Diagnostics, Health } from "@/api";
 import JarvisHologram from "@/JarvisHologram";
 import ChatMessage from "@/components/chat/ChatMessage";
@@ -36,6 +36,15 @@ interface ChatWorkspaceProps {
   onAttachedImageChange?: (image: string | null) => void;
 }
 
+const STARTER_ICONS = [Zap, Code2, Globe, Brain];
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning, what can I help you with?";
+  if (hour < 18) return "Good afternoon, what can I help you with?";
+  return "Good evening, what can I help you with?";
+}
+
 export default function ChatWorkspace({
   token,
   messages,
@@ -66,6 +75,7 @@ export default function ChatWorkspace({
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const scrollRafRef = useRef<number | null>(null);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
 
   const handleScroll = () => {
     const el = messagesContainerRef.current;
@@ -73,6 +83,14 @@ export default function ChatWorkspace({
     const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     // Pinned to bottom if within 100px
     isNearBottomRef.current = distanceToBottom < 100;
+    setShowScrollBtn(distanceToBottom >= 100);
+  };
+
+  const scrollToBottom = () => {
+    const el = messagesContainerRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    }
   };
 
   useEffect(() => {
@@ -101,7 +119,7 @@ export default function ChatWorkspace({
 
   return (
     <div className="chat-layout">
-      <section className="chat-workspace" aria-label="Conversation">
+      <section className="chat-workspace" aria-label="Conversation" style={{ position: "relative" }}>
         <div
           ref={messagesContainerRef}
           onScroll={handleScroll}
@@ -127,27 +145,36 @@ export default function ChatWorkspace({
                 }}
               />
               <span className="eyebrow">JARVIS / AT YOUR SERVICE</span>
-              <h1>
-                What are we
-                <br />
-                <span>working on?</span>
-              </h1>
+              <h1>{getTimeGreeting()}</h1>
               <p>
-                Ask a question, explore an idea, or work through what’s next.
+                Ask a question, explore an idea, or work through what's next.
               </p>
               <div className="starter-list">
-                {starters.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => {
-                      onDraftChange(s + ": ");
-                      textareaRef.current?.focus();
-                    }}
-                  >
-                    {s}
-                    <ArrowUpRight size={15} />
-                  </button>
-                ))}
+                {starters.map((s, idx) => {
+                  const Icon = STARTER_ICONS[idx % STARTER_ICONS.length];
+                  return (
+                    <div
+                      key={s}
+                      className="starter-card"
+                      onClick={() => {
+                        onDraftChange(s + ": ");
+                        textareaRef.current?.focus();
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          onDraftChange(s + ": ");
+                          textareaRef.current?.focus();
+                        }
+                      }}
+                    >
+                      <Icon size={16} className="starter-card-icon" />
+                      <span>{s}</span>
+                      <ArrowUpRight size={13} className="starter-card-arrow" />
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -161,6 +188,18 @@ export default function ChatWorkspace({
           )}
           <div ref={bottomRef} />
         </div>
+
+        {/* Scroll-to-bottom FAB */}
+        {showScrollBtn && (
+          <button
+            type="button"
+            className="scroll-to-bottom-btn"
+            onClick={scrollToBottom}
+            aria-label="Scroll to bottom"
+          >
+            ↓
+          </button>
+        )}
 
         <PromptComposer
           token={token}

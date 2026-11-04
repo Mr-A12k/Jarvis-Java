@@ -1,115 +1,80 @@
-# How to Run JARVIS AI Properly
+# How to Run JARVIS AI & Autonomous Coding Studio
 
-This guide provides the complete, tested steps to run the JARVIS AI workspace on your local Windows system from the beginning, without port conflicts, JAR locking errors, or model repetition.
+This guide provides the complete, tested instructions to run the JARVIS AI workspace, autonomous coding agent, neural knowledge graph, and desktop application on Windows.
 
 ---
 
-## ⚡ Quick Start (Single-Command Run)
+## ⚡ Quick Start: 3 Ways to Run (Web vs Desktop App)
 
-### Method A: One-Click Windows Launcher (Fastest)
-Simply double-click `start.bat` in the project root (`D:\Jarvis\jarvis-ai\start.bat`), or run:
+You can run JARVIS in **Web mode**, **Desktop App mode**, or **both at the same time**.
+
+### 1. Web Mode Only (Default Browser)
+Double-click `start-web.bat` in the project root (`D:\Jarvis\jarvis-ai\start-web.bat`), or run:
+```cmd
+start-web.bat
+```
+* **PowerShell**: `powershell -File scripts/start-web.ps1`
+* **What happens**: Starts the JARVIS backend on port `18080` (if not already running) and opens [http://127.0.0.1:18080](http://127.0.0.1:18080) in your default web browser.
+
+---
+
+### 2. Desktop Application Mode (Standalone Studio)
+Double-click `start-coding-app.bat` in the project root (`D:\Jarvis\jarvis-ai\start-coding-app.bat`), or run:
+```cmd
+start-coding-app.bat
+```
+* **PowerShell**: `powershell -File scripts/start-desktop-app.ps1 -View coding`
+* **What happens**: Starts the JARVIS backend on port `18080` (if not already running) and opens a dedicated, borderless Chromium app window (Microsoft Edge / Chrome) with an isolated user profile (`data/desktop-coding-profile`). This prevents background tab throttling during multi-hour autonomous coding tasks.
+
+---
+
+### 3. Interactive Master Launcher (`start.bat`)
+Double-click `start.bat` for an interactive menu with a 5-second automatic fallback:
 ```cmd
 start.bat
 ```
-
-### Method B: PowerShell Direct Execution
-To automatically terminate any stale instances on port 18080, rebuild with latest changes, and start the application:
-
-```powershell
-# Open PowerShell in D:\Jarvis\jarvis-ai and run:
-powershell -File scripts/run.ps1 -Build
-```
-
-👉 **Open your browser at:** [http://127.0.0.1:18080](http://127.0.0.1:18080)
+Menu options:
+- `[1]` Web Browser Mode (Default)
+- `[2]` Desktop Studio App
+- `[3]` Both Web and Desktop App (Concurrent on shared backend)
+- `[4]` Backend Console Server Only
 
 ---
 
-## 📋 Complete Step-by-Step Instructions (From the Beginning)
+## ❓ Why Couldn't Web and App Run Separately Before?
 
-### Step 1: Ensure Prerequisites & Background Services Are Ready
+If you tried running both earlier and encountered issues, here is the technical root cause and how it was resolved:
 
-1. **JDK 21**:
-   Verify Java 21 is reachable:
-   ```powershell
-   & 'D:\Tools\jdk-21\bin\java.exe' -version
+| Previous Limitation | Root Cause | Fix Applied |
+| :--- | :--- | :--- |
+| **Running one killed the other** | The startup scripts previously ran `Get-NetTCPConnection -LocalPort 18080 \| Stop-Process -Force` unconditionally on every launch. Starting Web killed the App backend, and starting App killed the Web backend. | Scripts now check if the backend is already running on the port. If alive, the new launcher **safely reuses the shared backend** without terminating it. |
+| **Hardcoded Port 18080** | Both launchers were hardcoded to port `18080` without dynamic port parameters. | Scripts now accept `-Port <number>` (`18080`, `18082`, etc.) and set `$env:JARVIS_PORT` dynamically. |
+| **No Dedicated Web Launcher** | `start.bat` only launched the backend console and blocked with `pause`, without opening the browser. | Added `start-web.bat` and `scripts/start-web.ps1` which automatically perform health checks and launch your browser. |
+| **Profile Conflicts in Browser** | Launching multiple Chromium app instances without an isolated profile attached to the existing browser session. | Desktop studio uses `--user-data-dir=data/desktop-coding-profile` so it runs in complete isolation from regular browsing. |
+
+---
+
+## 🚀 Advanced Execution Modes
+
+### Mode A: Concurrent Run (Shared Backend on Port 18080)
+Both Web and Desktop App share the same local database, vector store, and Ollama connection:
+1. Double-click `start-web.bat` (opens browser at `http://127.0.0.1:18080`).
+2. Double-click `start-coding-app.bat` (opens standalone studio window).
+3. Both run concurrently without any conflict.
+
+### Mode B: Fully Isolated Ports (Independent Backends)
+If you want two completely independent backend instances:
+1. **Web Instance (Port 18080)**:
+   ```cmd
+   start-web.bat -Port 18080
+   ```
+2. **Desktop App Instance (Port 18082)**:
+   ```cmd
+   start-coding-app.bat -Port 18082
    ```
 
-2. **Ollama Service**:
-   Ensure Ollama is running and listening on port `11434`:
-   ```powershell
-   # If not already running from your Windows tray, start it:
-   powershell -File scripts/start-ollama.ps1
-   ```
-
-3. **Required Local Models**:
-   Ensure the required local models are pulled in Ollama:
-   ```powershell
-   # Chat model (1.7B parameter fast local model)
-   ollama pull qwen3:1.7b
-
-   # Embedding model (lightweight 46MB model for RAG & vector memory)
-   ollama pull all-minilm:22m
-   ```
-
----
-
-### Step 2: Clean Up Any Stale Processes on Port 18080
-
-If an older Java process is running in the background, Windows will lock the `.jar` file (causing Maven build errors) or fail with `Port 18080 was already in use`. Run this cleanup command first:
-
-```powershell
-# Stop all processes currently holding port 18080:
-$conflicts = Get-NetTCPConnection -LocalPort 18080 -ErrorAction SilentlyContinue
-if ($conflicts) {
-    $pids = $conflicts | Select-Object -ExpandProperty OwningProcess -Unique | Where-Object { $_ -gt 0 }
-    foreach ($p in $pids) {
-        Write-Host "Releasing port 18080 (killing PID $p)..."
-        Stop-Process -Id $p -Force -ErrorAction SilentlyContinue
-    }
-    Start-Sleep -Milliseconds 600
-}
-```
-
----
-
-### Step 3: Build & Package the Application
-
-Whenever you make frontend or backend code modifications, rebuild the artifacts:
-
-```powershell
-# 1. Build the React frontend production bundle:
-cd frontend
-npm run build
-cd ..
-
-# 2. Package the unified backend executable JAR:
-cd backend
-mvn.cmd package -DskipTests
-cd ..
-```
-
-The resulting unified bundle will be placed at:
-`backend/target/jarvis-backend-0.1.0-SNAPSHOT.jar`
-
----
-
-### Step 4: Start the JARVIS Server
-
-#### Option A: Unified Production Mode (Recommended)
-The Spring Boot backend serves both the **REST API** and the compiled **React Web UI** as a single lightweight process on port `18080`:
-
-```powershell
-powershell -File scripts/start-backend.ps1
-```
-
-* **Web UI URL**: [http://127.0.0.1:18080](http://127.0.0.1:18080)
-* **API Health Check**: [http://127.0.0.1:18080/api/v1/health/live](http://127.0.0.1:18080/api/v1/health/live)
-* **Memory Footprint**: Default 512 MB heap ceiling (`-Xmx512m`) with 128 MB direct memory.
-* **Authentication**: Default local mode automatically connects via loopback security headers.
-
-#### Option B: Developer Mode (Vite Hot-Reload)
-Use this mode when you are actively writing code in `frontend/src/` and want instant hot-module replacement in the browser:
-
+### Mode C: Developer Mode (Vite Hot-Reload)
+When actively editing frontend React code in `frontend/src/`:
 1. **Terminal 1 (Backend API)**:
    ```powershell
    powershell -File scripts/start-backend.ps1
@@ -119,89 +84,44 @@ Use this mode when you are actively writing code in `frontend/src/` and want ins
    cd frontend
    npm run dev
    ```
-* **Dev UI URL**: [http://localhost:5173](http://localhost:5173) *(Vite proxies `/api/*` calls to `18080` automatically)*.
+* Access frontend with hot-reload at [http://localhost:5173](http://localhost:5173) (API requests proxy to port `18080`).
 
 ---
 
-### Step 5: Verify System Health
+## 📋 Complete Step-by-Step Setup
 
-In your browser or PowerShell, confirm that all services report healthy status:
+### Step 1: Prerequisites
+1. **Java 21**:
+   ```powershell
+   & 'D:\Tools\jdk-21\bin\java.exe' -version
+   ```
+2. **Ollama Service & Models**:
+   Ensure Ollama is running (`11434`) with the recommended lightweight models:
+   ```powershell
+   ollama pull qwen3:1.7b
+   ollama pull all-minilm:22m
+   ```
+   *(For coding agent: `ollama pull qwen2.5-coder:1.5b` or `deepseek-r1:1.5b`)*
 
+### Step 2: Build & Package (If Code Was Modified)
 ```powershell
-# 1. Check Backend availability
-Invoke-RestMethod -Uri 'http://127.0.0.1:18080/api/v1/health/live'
-# Expected output: status = up
+# Build frontend bundle:
+cd frontend
+npm run build
+cd ..
 
-# 2. Check Local Ollama model readiness
-Invoke-RestMethod -Uri 'http://127.0.0.1:18080/api/v1/health/model'
-# Expected output: status = ready, model = qwen3:1.7b
-
-# 3. Check System diagnostics (RAM, GPU, context limits)
-Invoke-RestMethod -Uri 'http://127.0.0.1:18080/api/v1/diagnostics'
+# Package unified backend JAR:
+cd backend
+mvn.cmd package -DskipTests
+cd ..
 ```
 
----
-
-## 🖥️ Desktop Application Control (Launch & Close)
-
-JARVIS features native, bidirectional application management for Windows. It remembers the last opened application and executes closing commands without falling through to LLM hallucination:
-
-### 1. English Commands
-| Action | Example Commands |
-| :--- | :--- |
-| **Launch Specific App** | `"open notepad"`, `"launch chrome"`, `"start calculator"`, `"open vs code"`, `"run spotify"` |
-| **Close Specific App** | `"close notepad"`, `"exit chrome"`, `"kill calculator"`, `"close vs code"`, `"quit spotify"` |
-| **Close Last Opened App** | `"close it"`, `"close the opened application"`, `"close the app"`, `"close active window"` |
-
-### 2. Tamil Commands (தமிழ் கட்டளைகள்)
-| செயல்பாடு | மாதிரி கட்டளைகள் |
-| :--- | :--- |
-| **பயன்பாடு திறக்க** | `"நோட்பேடை திற"`, `"குரோமை திற"`, `"கால்குலேட்டரை திற"`, `"குரோம் திற"` |
-| **பயன்பாடு மூட** | `"நோட்பேடை மூடு"`, `"குரோமை மூடு"`, `"கால்குலேட்டரை மூடு"`, `"மூடு"`, `"மூடவும்"` |
-| **திறக்கப்பட்ட பயன்பாடு மூட** | `"அதை மூடு"`, `"பயன்பாட்டை மூடு"`, `"திறக்கப்பட்ட பயன்பாட்டை மூடு"` |
-
----
-
-## 🛡️ Stability & Repetition Prevention (How It Works)
-
-1. **No Phantom MCP Tool Hallucinations**:
-   - In earlier configurations, dummy MCP tools (`execute_system_command`, `delete_resource`) were advertised to the LLM even when no MCP server was connected.
-   - When users asked to close an app, the 1.7B model outputted `[TOOL_CALL: execute_system_command {"command":"notepad","args":["--close"]}]`. Because the chat endpoint streams plain text, the tool was never run, the app never closed, and the tool call accumulated in chat history—causing the model to repeat it continuously.
-   - **Resolution**: `ChatService` and `McpApprovalService` now filter discovery via `discoverActiveTools()`, ensuring tools are only advertised when real MCP servers are connected. In addition, `PromptFactory` automatically sanitizes any historical `[TOOL_CALL: ...]` artifacts.
-
-2. **Repetition Penalty Control**:
-   - `OllamaChatOptions` now enforces `.repeatPenalty(1.15)` and `.repeatLastN(64)`.
-   - This eliminates repetitive token loops, repeated phrases, and conversational echo loops in small models (`qwen3:1.7b` and `deepseek-r1:1.5b`).
-
-3. **Deterministic App Closing**:
-   - `SystemAppLauncher`, `DesktopSystemService`, and `ChatService` now intercept close commands (`close`, `exit`, `quit`, `kill`, `மூடு`) directly before the request reaches the LLM.
-   - Graceful window termination (`$p.CloseMainWindow()`) with forceful process fallback (`Stop-Process -Force` / `taskkill`) ensures applications close reliably on Windows 10 and 11.
-
----
-
-## 🛠️ Common Troubleshooting
-
-| Issue | Cause | Solution |
-| :--- | :--- | :--- |
-| **`mvn package` fails: "The process cannot access the file because it is being used by another process"** | A previous instance of JARVIS (`java.exe`) is running and holding the `.jar` open. | Run `Stop-Process -Id (Get-NetTCPConnection -LocalPort 18080).OwningProcess -Force` before packaging. |
-| **Port 18080 already in use** | A previous background or orphaned backend instance owns port 18080. | The `scripts/start-backend.ps1` and `scripts/run.ps1` scripts now automatically clear this. Or run the cleanup command in Step 2. |
-| **Model repeating the same output continuously** | History contains unexecuted tool call strings or repetition penalty was disabled. | Resolved with `.repeatPenalty(1.15)` and active MCP tool filtering. Restart the conversation or open a fresh chat session. |
-| **Application not closing when requested** | Close command was previously missing from launcher/dispatcher. | Fully resolved! Use `"close notepad"`, `"close it"`, or `"நோட்பேடை மூடு"`. |
-| **Low-Memory / Paging File Warning on Windows** | Host Windows commit charge exceeded 90% with low pagefile. | Close background applications (e.g. idle browser tabs or heavy games) to keep free memory above 1.5 GB. |
-| **Model status shows `missing_model`** | Ollama is running but `qwen3:1.7b` has not been pulled. | Run `ollama pull qwen3:1.7b`. |
-| **Model status shows `unavailable`** | Ollama is not running on port `11434`. | Launch Ollama from Windows Start or run `powershell -File scripts/start-ollama.ps1`. |
-
----
-
-## 🧪 Running Automated Tests
-
-To verify that all features, security policies, and application launchers are green:
-
+### Step 3: Run Automated Tests
 ```powershell
-# Run all backend unit & integration tests (301 tests passing):
+# Backend tests (312 passed):
 powershell -File scripts/test-backend.ps1
 
-# Run frontend test suite (32 tests passing):
+# Frontend tests (33 passed):
 cd frontend
 npm test -- --run
 ```

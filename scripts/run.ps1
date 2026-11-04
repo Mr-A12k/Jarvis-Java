@@ -1,14 +1,23 @@
-param([switch]$Build, [int]$HeapMb = 512)
+param(
+    [switch]$Build,
+    [int]$HeapMb = 512,
+    [int]$Port = 18080,
+    [switch]$Restart
+)
 $ErrorActionPreference = 'Stop'
 $JarvisRoot = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/java.ps1"
 
-# 1. Stop any running backend process on port 18080 to prevent file lock
-$running = Get-NetTCPConnection -LocalPort 18080 -ErrorAction SilentlyContinue
+# 1. Check if backend is already listening on the requested port
+$running = Get-NetTCPConnection -LocalPort $Port -ErrorAction SilentlyContinue
 if ($running) {
+    if (-not $Build -and -not $Restart) {
+        Write-Host "[+] JARVIS backend is already running on port $Port." -ForegroundColor Green
+        exit 0
+    }
     $pids = $running | Select-Object -ExpandProperty OwningProcess -Unique | Where-Object { $_ -gt 0 }
     foreach ($p in $pids) {
-        Write-Host "Stopping existing backend process (PID: $p)..." -ForegroundColor Yellow
+        Write-Host "Stopping existing backend process on port $Port (PID: $p)..." -ForegroundColor Yellow
         Stop-Process -Id $p -Force -ErrorAction SilentlyContinue
     }
     Start-Sleep -Milliseconds 600
@@ -30,7 +39,17 @@ if ($Build -or (-not (Test-Path -LiteralPath $jar))) {
 # 3. Check Ollama
 $ollamaListening = Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction SilentlyContinue
 if (-not $ollamaListening) {
-    Write-Host "Notice: Ollama is not detected on port 11434. Starting Ollama in background or launch it manually..." -ForegroundColor Yellow
+    Write-Host "Starting Local Ollama Service on http://127.0.0.1:11434 in background..." -ForegroundColor Cyan
+    Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot/start-ollama.ps1`"" -WindowStyle Minimized
+    $retries = 8
+    while ($retries -gt 0) {
+        Start-Sleep -Seconds 1
+        if (Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction SilentlyContinue) {
+            Write-Host "[+] Local Ollama runtime online!" -ForegroundColor Green
+            break
+        }
+        $retries--
+    }
 }
 
 # 3b. Check Local Voice Clone Engine (port 18088)
@@ -48,5 +67,5 @@ if (-not $trayRunning) {
 }
 
 # 4. Launch backend
-Write-Host "Starting JARVIS Assistant on http://127.0.0.1:18080 ..." -ForegroundColor Green
-& powershell -File "$PSScriptRoot/start-backend.ps1" -HeapMb $HeapMb
+Write-Host "Starting JARVIS Assistant on http://127.0.0.1:$Port ..." -ForegroundColor Green
+& powershell -File "$PSScriptRoot/start-backend.ps1" -HeapMb $HeapMb -Port $Port

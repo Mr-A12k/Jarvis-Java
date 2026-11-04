@@ -1,4 +1,4 @@
-import { useState, useEffect, memo } from "react";
+import { useState, useEffect, useRef, memo } from "react";
 import type React from "react";
 import { ArrowUp, Globe, Mic, ShieldCheck, Square, Flame, Monitor } from "lucide-react";
 import type { Diagnostics, Health } from "@/api";
@@ -62,6 +62,15 @@ const PromptComposer = memo(function PromptComposer({
     }
   });
   const [screenModalOpen, setScreenModalOpen] = useState(false);
+  const [textareaFocused, setTextareaFocused] = useState(false);
+
+  // Auto-resize textarea as user types
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = textarea.scrollHeight + "px";
+  }, [draft]);
 
   useEffect(() => {
     const handleWarToggle = (e: any) => {
@@ -117,8 +126,49 @@ const PromptComposer = memo(function PromptComposer({
     }
   };
 
+  // Drag & drop image support
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    const files = e.dataTransfer?.files;
+    if (!files || files.length === 0) return;
+    for (let i = 0; i < files.length; i++) {
+      if (files[i].type.startsWith("image/")) {
+        try {
+          const dataUrl = await fileToBase64(files[i]);
+          onAttachedImageChange?.(dataUrl);
+          if (!draft.trim()) {
+            onDraftChange("Look at my screen and help me debug");
+          }
+          playJarvisSound("action");
+        } catch {}
+        break;
+      }
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+  };
+
+  const handleSubmitWrapper = (e: React.FormEvent) => {
+    onSubmit(e);
+    // Reset textarea height after submit
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+  };
+
+  const handleOpenSettings = () => {
+    window.dispatchEvent(new CustomEvent("jarvis_open_settings"));
+  };
+
   return (
-    <div className="composer-area" onPaste={handlePaste}>
+    <div
+      className="composer-area"
+      onPaste={handlePaste}
+      onDrop={handleDrop}
+      onDragOver={handleDragOver}
+    >
       {health && !ready && (
         <div className="runtime-warning">
           {health.detail}{" "}
@@ -126,7 +176,7 @@ const PromptComposer = memo(function PromptComposer({
         </div>
       )}
 
-      <form className="composer" onSubmit={onSubmit}>
+      <form className="composer" onSubmit={handleSubmitWrapper}>
         {attachedImage && onAttachedImageChange && (
           <ScreenCaptureBar
             imageDataUrl={attachedImage}
@@ -142,11 +192,19 @@ const PromptComposer = memo(function PromptComposer({
           ref={textareaRef}
           value={draft}
           onChange={(e) => onDraftChange(e.target.value)}
-          placeholder={attachedImage ? "Ask JARVIS about your screen… (e.g. Look at my screen and help me debug)" : "Ask JARVIS anything… (Tip: Paste screenshot with Ctrl+V)"}
+          placeholder={
+            attachedImage
+              ? "Ask JARVIS about your screen… (e.g. Look at my screen and help me debug)"
+              : webSearch
+              ? "Ask JARVIS anything… (Web search enabled)"
+              : "Message JARVIS... (Shift+Enter for new line)"
+          }
           rows={2}
           maxLength={webSearch ? 300 : 4000}
           aria-label="Message JARVIS"
           disabled={busy || voiceBusy}
+          onFocus={() => setTextareaFocused(true)}
+          onBlur={() => setTextareaFocused(false)}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -158,10 +216,33 @@ const PromptComposer = memo(function PromptComposer({
             }
           }}
         />
+
+        {/* Keyboard shortcut hint — shown when focused and textarea is empty */}
+        {textareaFocused && !draft && (
+          <div className="textarea-hint">Shift+Enter for new line</div>
+        )}
+
+        {/* Character counter */}
+        {draft.length > 200 && (
+          <span className="char-counter">{draft.length}/4000</span>
+        )}
+
         <div className="composer-bottom">
           <span className="composer-status">
             <span className="status-dot ready" /> Local chat{" "}
-            <span className="divider">/</span> {health?.model ?? "Ollama"}
+            <span className="divider">/</span>{" "}
+            {health?.model ? (
+              <button
+                type="button"
+                className="model-pill"
+                onClick={handleOpenSettings}
+                title="Click to open settings"
+              >
+                {health.model.split(":")[0]}
+              </button>
+            ) : (
+              "Ollama"
+            )}
           </span>
 
           <div className="composer-quick-actions">

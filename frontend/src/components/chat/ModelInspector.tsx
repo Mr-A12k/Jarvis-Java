@@ -1,4 +1,4 @@
-import { ArrowUpRight, Cpu, RefreshCw, Sparkles, Volume2 } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, Cpu, RefreshCw, Sparkles, Volume2 } from "lucide-react";
 import type { Diagnostics, Health } from "@/api";
 import JarvisHologram from "@/JarvisHologram";
 import { useEffect, useState, memo } from "react";
@@ -13,6 +13,23 @@ interface ModelInspectorProps {
   onOpenSettings: () => void;
   onNavigate?: (view: any) => void;
   onSelectCommand?: (cmd: string) => void;
+}
+
+function getStatusBadge(health: Health | null, ready: boolean) {
+  if (!health) {
+    return { label: "● Offline", cls: "status-badge status-badge--offline" };
+  }
+  const s = (health as any).status as string | undefined;
+  if (s === "missing_model" || (!ready && s !== "ready")) {
+    if (s === "missing_model") {
+      return { label: "● Model Missing", cls: "status-badge status-badge--missing" };
+    }
+    return { label: "● Offline", cls: "status-badge status-badge--offline" };
+  }
+  if (ready) {
+    return { label: "● Ready", cls: "status-badge status-badge--ready" };
+  }
+  return { label: "● Offline", cls: "status-badge status-badge--offline" };
 }
 
 const ModelInspector = memo(function ModelInspector({
@@ -34,6 +51,9 @@ const ModelInspector = memo(function ModelInspector({
     }
   });
 
+  const [diagOpen, setDiagOpen] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
   useEffect(() => {
     const handleVoiceUpdate = () => {
       try {
@@ -43,24 +63,44 @@ const ModelInspector = memo(function ModelInspector({
     window.addEventListener("jarvis_voice_updated", handleVoiceUpdate);
     return () => window.removeEventListener("jarvis_voice_updated", handleVoiceUpdate);
   }, []);
+
+  function handleRefresh() {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    onRefresh();
+    setTimeout(() => setIsRefreshing(false), 1000);
+  }
+
+  const statusBadge = getStatusBadge(health, ready);
+
+  // Heap stats for memory bar
+  const heapUsed = (diagnostics as any)?.heap?.used ?? 0;
+  const heapMax = (diagnostics as any)?.heap?.max ?? 0;
+  const heapPct = heapMax > 0 ? Math.min(100, (heapUsed / heapMax) * 100) : 0;
+
   return (
     <aside className="inspector" aria-label="Model details">
       <div className="inspector-title">
         <Cpu size={16} /> LOCAL ENGINE
         <button
           className="icon-button"
-          onClick={onRefresh}
+          onClick={handleRefresh}
           aria-label="Refresh model health"
         >
-          <RefreshCw size={13} />
+          <RefreshCw size={13} className={isRefreshing ? "spin" : ""} />
         </button>
       </div>
 
       <div className="model-name">{health?.model ?? "Ollama"}</div>
 
-      <div className="model-tag">
-        <span className={`status-dot ${ready ? "ready" : ""}`} />
-        {ready ? "Ready to respond" : "Needs attention"}
+      {/* Status badge */}
+      <div style={{ marginBottom: "8px" }}>
+        <span className={statusBadge.cls}>{statusBadge.label}</span>
+      </div>
+
+      {/* Persona badge */}
+      <div style={{ marginBottom: "10px" }}>
+        <span className="persona-badge">{activePersona.replace("_", " ")}</span>
       </div>
 
       <div className="inspector-hologram-card">
@@ -75,6 +115,42 @@ const ModelInspector = memo(function ModelInspector({
             model: health?.model,
           }}
         />
+      </div>
+
+      {/* Quick Actions */}
+      <div style={{ marginBottom: "14px" }}>
+        <div style={{ fontSize: "11px", fontWeight: 600, color: "#94a3b8", marginBottom: "8px", letterSpacing: "0.06em" }}>
+          QUICK ACTIONS
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "6px" }}>
+          <button
+            type="button"
+            className="quick-action-btn"
+            onClick={() => onNavigate?.("coding")}
+            title="Open Coding Studio"
+          >
+            <span>⌨️</span>
+            <span>Code</span>
+          </button>
+          <button
+            type="button"
+            className="quick-action-btn"
+            onClick={() => onNavigate?.("graph")}
+            title="Open Neural Graph"
+          >
+            <span>🧠</span>
+            <span>Graph</span>
+          </button>
+          <button
+            type="button"
+            className="quick-action-btn"
+            onClick={onOpenSettings}
+            title="Open Settings"
+          >
+            <span>⚙️</span>
+            <span>Settings</span>
+          </button>
+        </div>
       </div>
 
       <div className="inspector-rule" />
@@ -216,38 +292,84 @@ const ModelInspector = memo(function ModelInspector({
 
       <div className="inspector-rule" />
 
-      <dl>
-        <div>
-          <dt>Context</dt>
-          <dd>{diagnostics?.contextLength.toLocaleString() ?? "—"}</dd>
-        </div>
-        <div>
-          <dt>Output limit</dt>
-          <dd>{diagnostics?.outputTokens ?? "—"}</dd>
-        </div>
-        <div>
-          <dt>RAM</dt>
-          <dd>
-            {diagnostics?.ram ? `${diagnostics.ram.freeFormatted} free` : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt>GPU</dt>
-          <dd title={diagnostics?.gpu?.name}>
-            {diagnostics?.gpu ? `${diagnostics.gpu.freeFormatted} free` : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt>ROM / Disk</dt>
-          <dd>
-            {diagnostics?.rom ? `${diagnostics.rom.freeFormatted} free` : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt>Cloud fallback</dt>
-          <dd>Off</dd>
-        </div>
-      </dl>
+      {/* Collapsible Diagnostics */}
+      <div style={{ marginBottom: "12px" }}>
+        <button
+          type="button"
+          onClick={() => setDiagOpen(o => !o)}
+          style={{
+            width: "100%",
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            padding: "0 0 6px 0",
+            color: "#94a3b8",
+            fontSize: "11px",
+            fontWeight: 600,
+            letterSpacing: "0.06em",
+          }}
+          aria-expanded={diagOpen}
+        >
+          <span>DIAGNOSTICS</span>
+          {diagOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+        </button>
+
+        {diagOpen && (
+          <>
+            <dl>
+              <div>
+                <dt>Context</dt>
+                <dd>{diagnostics?.contextLength.toLocaleString() ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Output limit</dt>
+                <dd>{diagnostics?.outputTokens ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>RAM</dt>
+                <dd>
+                  {diagnostics?.ram ? `${diagnostics.ram.freeFormatted} free` : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt>GPU</dt>
+                <dd title={diagnostics?.gpu?.name}>
+                  {diagnostics?.gpu ? `${diagnostics.gpu.freeFormatted} free` : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt>ROM / Disk</dt>
+                <dd>
+                  {diagnostics?.rom ? `${diagnostics.rom.freeFormatted} free` : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt>Cloud fallback</dt>
+                <dd>Off</dd>
+              </div>
+            </dl>
+
+            {/* Memory usage bar */}
+            {heapMax > 0 && (
+              <div style={{ marginTop: "8px" }}>
+                <div style={{ fontSize: "10px", color: "#64748b", marginBottom: "3px", display: "flex", justifyContent: "space-between" }}>
+                  <span>Heap</span>
+                  <span>{heapPct.toFixed(0)}%</span>
+                </div>
+                <div className="mem-bar">
+                  <div
+                    className="mem-bar-fill"
+                    style={{ width: `${heapPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       <p className="inspector-note">
         One request at a time.

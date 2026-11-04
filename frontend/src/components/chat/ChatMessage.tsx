@@ -2,7 +2,19 @@ import { useState, useEffect, useRef, useMemo, memo } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy, ChevronDown, ChevronRight, Brain, Globe } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ChevronDown,
+  ChevronRight,
+  Brain,
+  Globe,
+  ThumbsUp,
+  ThumbsDown,
+  RotateCcw,
+  Volume2,
+  Pencil,
+} from "lucide-react";
 import type { Source, Turn } from "@/api";
 import CodeBlock from "./CodeBlock";
 
@@ -57,6 +69,11 @@ const ChatMessage = memo(function ChatMessage({ message, isStreaming = false }: 
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const startTimeRef = useRef<number | null>(null);
   const [copiedResponse, setCopiedResponse] = useState(false);
+  const [copiedUser, setCopiedUser] = useState(false);
+
+  // Feedback state per message
+  const [liked, setLiked] = useState<boolean>(false);
+  const [disliked, setDisliked] = useState<boolean>(false);
 
   // Auto-collapse when response starts arriving
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
@@ -85,6 +102,38 @@ const ChatMessage = memo(function ChatMessage({ message, isStreaming = false }: 
     } catch {
       // fallback
     }
+  };
+
+  const handleCopyUser = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content || "");
+      setCopiedUser(true);
+      setTimeout(() => setCopiedUser(false), 2000);
+    } catch {
+      // fallback
+    }
+  };
+
+  const handleReadAloud = () => {
+    window.dispatchEvent(
+      new CustomEvent("jarvis_read_aloud", {
+        detail: { text: response || message.content || "" },
+      })
+    );
+  };
+
+  const handleRegenerate = () => {
+    window.dispatchEvent(new CustomEvent("jarvis_regenerate_last"));
+  };
+
+  const handleLike = () => {
+    setLiked((prev) => !prev);
+    if (disliked) setDisliked(false);
+  };
+
+  const handleDislike = () => {
+    setDisliked((prev) => !prev);
+    if (liked) setLiked(false);
   };
 
   const wordCount = thinking ? thinking.split(/\s+/).filter(Boolean).length : 0;
@@ -207,146 +256,181 @@ const ChatMessage = memo(function ChatMessage({ message, isStreaming = false }: 
           </>
         ) : (
           <>
-            <span className="user-mark">Y</span>
-            <span className="author-name">YOU</span>
+            <span className="user-avatar-round">You</span>
+            <span className="author-name">You</span>
           </>
         )}
       </div>
 
-      <div className="message-content">
-        {/* Attached Screen Capture / Multimodal Image */}
-        {message.imageUrl && (
-          <div className="message-attached-image-wrapper">
-            <span className="message-image-container">
-              <img
-                src={message.imageUrl}
-                alt="Captured Screen"
-                className="message-image"
-                loading="lazy"
-                onClick={() => {
-                  setSelectedImage({ src: message.imageUrl!, alt: "Captured Screen Preview" });
-                }}
-              />
-              <span className="message-image-caption">
-                <span className="caption-badge">📸</span>
-                <span>Captured Screen Context</span>
+      {/* User message content wrapped in subtle bubble */}
+      {!isAssistant ? (
+        <div className="user-message-bubble">
+          <div className="message-content">
+            {/* Attached Screen Capture / Multimodal Image */}
+            {message.imageUrl && (
+              <div className="message-attached-image-wrapper">
+                <span className="message-image-container">
+                  <img
+                    src={message.imageUrl}
+                    alt="Captured Screen"
+                    className="message-image"
+                    loading="lazy"
+                    onClick={() => {
+                      setSelectedImage({ src: message.imageUrl!, alt: "Captured Screen Preview" });
+                    }}
+                  />
+                  <span className="message-image-caption">
+                    <span className="caption-badge">📸</span>
+                    <span>Captured Screen Context</span>
+                  </span>
+                </span>
+              </div>
+            )}
+            {message.content && (
+              <div className="response-body markdown-content">
+                <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={markdownComponents}>
+                  {message.content}
+                </ReactMarkdown>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="message-content">
+          {/* Attached Screen Capture / Multimodal Image */}
+          {message.imageUrl && (
+            <div className="message-attached-image-wrapper">
+              <span className="message-image-container">
+                <img
+                  src={message.imageUrl}
+                  alt="Captured Screen"
+                  className="message-image"
+                  loading="lazy"
+                  onClick={() => {
+                    setSelectedImage({ src: message.imageUrl!, alt: "Captured Screen Preview" });
+                  }}
+                />
+                <span className="message-image-caption">
+                  <span className="caption-badge">📸</span>
+                  <span>Captured Screen Context</span>
+                </span>
               </span>
-            </span>
-          </div>
-        )}
-
-        {/* DeepSeek / Claude-style Thought Process Accordion */}
-        {thinking && (
-          <div className="think-process-accordion">
-            <button
-              type="button"
-              className="think-process-header"
-              onClick={() => setManualOpen(!isAccordionOpen)}
-              aria-expanded={isAccordionOpen}
-            >
-              <div className="think-header-left">
-                <Brain size={14} className={isComplete ? "text-emerald-400" : "text-cyan-400 animate-pulse"} />
-                <span className={`think-status-dot ${isComplete ? "completed" : "pulsing"}`} />
-                <span className="think-status-title">
-                  {isComplete ? (
-                    <>
-                      {message.model?.includes("deepseek") || message.model?.includes("reasoner")
-                        ? "DeepSeek-R1 Cognitive Reasoning"
-                        : "Thought Process"}
-                      {elapsedSec > 0 && <span className="think-meta">({elapsedSec}s)</span>}
-                      {wordCount > 0 && <span className="think-meta">· {wordCount} words</span>}
-                    </>
-                  ) : (
-                    <>
-                      {message.model?.includes("deepseek") || message.model?.includes("reasoner")
-                        ? "DeepSeek-R1 is thinking & deducting..."
-                        : "JARVIS is thinking & analyzing..."}
-                      {elapsedSec > 0 && <span className="think-meta">({elapsedSec}s)</span>}
-                    </>
-                  )}
-                </span>
-              </div>
-              <div className="think-header-right">
-                {isAccordionOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              </div>
-            </button>
-
-            {isAccordionOpen && (
-              <div className="think-process-body">
-                {thinking}
-                {!isComplete && isStreaming && <span className="streaming-cursor">▍</span>}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Verified Web Sources Card */}
-        {message.sources && message.sources.length > 0 && (
-          <div className="web-sources-card">
-            <div className="web-sources-header">
-              <div className="web-sources-header-left">
-                <Globe size={13} className="text-cyan-400" />
-                <span className="web-sources-title">
-                  Verified Web Sources ({message.sources.length})
-                </span>
-              </div>
             </div>
-            <div className="web-sources-list">
-              {message.sources.map((source, idx) => (
-                <a
-                  key={source.id || idx}
-                  href={source.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="web-source-item"
-                  title={`${source.title}\n\n${source.snippet}`}
-                >
-                  <span className="web-source-num">[{source.id || idx + 1}]</span>
-                  <span className="web-source-title">{source.title || source.url}</span>
-                </a>
-              ))}
-            </div>
-          </div>
-        )}
+          )}
 
-        {/* Response Body with full Markdown & Syntax Highlighting */}
-        {response ? (
-          <div className={`response-body markdown-content ${isStreaming && isAssistant ? "is-streaming" : ""}`}>
-            <ReactMarkdown
-              remarkPlugins={REMARK_PLUGINS}
-              components={markdownComponents}
-            >
-              {response}
-            </ReactMarkdown>
-            {isStreaming && isAssistant && !message.interrupted && (
-              <span className="streaming-cursor">▍</span>
-            )}
-          </div>
-        ) : !thinking && (
-          message.interrupted ? (
-            <span className="interrupted-text">Response stopped.</span>
-          ) : (
-            <span className="thinking web-searching">
-              {isStreaming && message.model?.includes("researcher") ? (
-                <>
-                  <Globe size={13} className="web-search-spin" style={{ color: "#38bdf8", marginRight: "6px" }} />
-                  <span style={{ color: "#38bdf8", fontSize: "12px" }}>Searching the web…</span>
-                </>
-              ) : (
-                <>
-                  <span />
-                  <span />
-                  <span />
-                </>
+          {/* DeepSeek / Claude-style Thought Process Accordion */}
+          {thinking && (
+            <div className="think-process-accordion">
+              <button
+                type="button"
+                className="think-process-header"
+                onClick={() => setManualOpen(!isAccordionOpen)}
+                aria-expanded={isAccordionOpen}
+              >
+                <div className="think-header-left">
+                  <Brain size={14} className={isComplete ? "text-emerald-400" : "text-cyan-400 animate-pulse"} />
+                  <span className={`think-status-dot ${isComplete ? "completed" : "pulsing"}`} />
+                  <span className="think-status-title">
+                    {isComplete ? (
+                      <>
+                        {message.model?.includes("deepseek") || message.model?.includes("reasoner")
+                          ? "DeepSeek-R1 Cognitive Reasoning"
+                          : "Thought Process"}
+                        {elapsedSec > 0 && <span className="think-meta">({elapsedSec}s)</span>}
+                        {wordCount > 0 && <span className="think-meta">· {wordCount} words</span>}
+                      </>
+                    ) : (
+                      <>
+                        {message.model?.includes("deepseek") || message.model?.includes("reasoner")
+                          ? "DeepSeek-R1 is thinking & deducting..."
+                          : "JARVIS is thinking & analyzing..."}
+                        {elapsedSec > 0 && <span className="think-meta">({elapsedSec}s)</span>}
+                      </>
+                    )}
+                  </span>
+                </div>
+                <div className="think-header-right">
+                  {isAccordionOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </div>
+              </button>
+
+              {isAccordionOpen && (
+                <div className="think-process-body">
+                  {thinking}
+                  {!isComplete && isStreaming && <span className="streaming-cursor">▍</span>}
+                </div>
               )}
-            </span>
-          )
-        )}
-      </div>
+            </div>
+          )}
 
-      {/* Action Bar for Assistant Messages */}
+          {/* Verified Web Sources Card */}
+          {message.sources && message.sources.length > 0 && (
+            <div className="web-sources-card">
+              <div className="web-sources-header">
+                <div className="web-sources-header-left">
+                  <Globe size={13} className="text-cyan-400" />
+                  <span className="web-sources-title">
+                    Verified Web Sources ({message.sources.length})
+                  </span>
+                </div>
+              </div>
+              <div className="web-sources-list">
+                {message.sources.map((source, idx) => (
+                  <a
+                    key={source.id || idx}
+                    href={source.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="web-source-item"
+                    title={`${source.title}\n\n${source.snippet}`}
+                  >
+                    <span className="web-source-num">[{source.id || idx + 1}]</span>
+                    <span className="web-source-title">{source.title || source.url}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Response Body with full Markdown & Syntax Highlighting */}
+          {response ? (
+            <div className={`response-body markdown-content ${isStreaming && isAssistant ? "is-streaming" : ""}`}>
+              <ReactMarkdown
+                remarkPlugins={REMARK_PLUGINS}
+                components={markdownComponents}
+              >
+                {response}
+              </ReactMarkdown>
+              {isStreaming && isAssistant && !message.interrupted && (
+                <span className="streaming-cursor">▍</span>
+              )}
+            </div>
+          ) : !thinking && (
+            message.interrupted ? (
+              <span className="interrupted-text">Response stopped.</span>
+            ) : (
+              <span className="thinking web-searching">
+                {isStreaming && message.model?.includes("researcher") ? (
+                  <>
+                    <Globe size={13} className="web-search-spin" style={{ color: "#38bdf8", marginRight: "6px" }} />
+                    <span style={{ color: "#38bdf8", fontSize: "12px" }}>Searching the web…</span>
+                  </>
+                ) : (
+                  <>
+                    <span />
+                    <span />
+                    <span />
+                  </>
+                )}
+              </span>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Action Bar for Assistant Messages — visible on hover via CSS */}
       {isAssistant && response && !isStreaming && (
-        <div className="message-action-bar">
+        <div className="message-action-bar" style={{ opacity: 0 }}>
           <button
             type="button"
             className="action-btn"
@@ -355,6 +439,61 @@ const ChatMessage = memo(function ChatMessage({ message, isStreaming = false }: 
           >
             {copiedResponse ? <Check size={13} style={{ color: "#34d399" }} /> : <Copy size={13} />}
             <span>{copiedResponse ? "Copied" : "Copy"}</span>
+          </button>
+
+          <button
+            type="button"
+            className="action-btn"
+            onClick={handleReadAloud}
+            title="Read aloud"
+          >
+            <Volume2 size={13} />
+            <span>Read</span>
+          </button>
+
+          <button
+            type="button"
+            className="action-btn"
+            onClick={handleRegenerate}
+            title="Regenerate response"
+          >
+            <RotateCcw size={13} />
+            <span>Regenerate</span>
+          </button>
+
+          <span className="action-bar-separator" />
+
+          <button
+            type="button"
+            className={`action-btn${liked ? " active-feedback" : ""}`}
+            onClick={handleLike}
+            title="Good response"
+          >
+            <ThumbsUp size={13} style={liked ? { color: "#34d399" } : undefined} />
+          </button>
+
+          <button
+            type="button"
+            className={`action-btn${disliked ? " active-feedback" : ""}`}
+            onClick={handleDislike}
+            title="Bad response"
+          >
+            <ThumbsDown size={13} style={disliked ? { color: "#f87171" } : undefined} />
+          </button>
+        </div>
+      )}
+
+      {/* Action Bar for User Messages — just Edit/Copy, visible on hover */}
+      {!isAssistant && message.content && (
+        <div className="message-action-bar" style={{ opacity: 0 }}>
+          <button
+            type="button"
+            className="action-btn"
+            onClick={handleCopyUser}
+            title={copiedUser ? "Copied!" : "Copy message"}
+          >
+            {copiedUser ? <Check size={13} style={{ color: "#34d399" }} /> : <Pencil size={13} />}
+            <span>{copiedUser ? "Copied" : "Edit"}</span>
           </button>
         </div>
       )}
