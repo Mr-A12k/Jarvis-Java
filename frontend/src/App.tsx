@@ -622,6 +622,7 @@ export default function App() {
           />
         ) : activeView === "settings" ? (
           <SettingsView
+            token={token}
             dbStatus={dbStatus}
             health={health}
             diagnostics={diagnostics}

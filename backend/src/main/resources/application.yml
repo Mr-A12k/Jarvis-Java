@@ -28,6 +28,11 @@ jarvis:
   response-timeout: ${JARVIS_RESPONSE_TIMEOUT:120s}
   health-timeout: 3s
   keep-alive: ${JARVIS_KEEP_ALIVE:30s}
+  search:
+    provider: ${JARVIS_SEARCH_PROVIDER:AUTO}
+    chromium:
+      headless: ${JARVIS_CHROMIUM_HEADLESS:true}
+      timeout-ms: ${JARVIS_CHROMIUM_TIMEOUT_MS:15000}
 logging:
   level:
     root: INFO

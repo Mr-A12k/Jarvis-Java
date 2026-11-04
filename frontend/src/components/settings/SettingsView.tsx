@@ -1,8 +1,10 @@
-import { ArrowUpRight, Check, LogOut, RefreshCw, SlidersHorizontal, Volume2 } from "lucide-react";
-import type { DatabaseStatus, Diagnostics, Health } from "@/api";
+import { ArrowUpRight, Check, Globe, LogOut, RefreshCw, SlidersHorizontal, Volume2 } from "lucide-react";
+import type { DatabaseStatus, Diagnostics, Health, SearchProviderInfo } from "@/api";
+import { getSearchProviders, setSearchProvider } from "@/api";
 import { useState, useEffect } from "react";
 
 interface SettingsViewProps {
+  token?: string;
   dbStatus: DatabaseStatus | null;
   health: Health | null;
   diagnostics: Diagnostics | null;
@@ -14,6 +16,7 @@ interface SettingsViewProps {
 }
 
 export default function SettingsView({
+  token = "",
   dbStatus,
   health,
   diagnostics,
@@ -23,6 +26,31 @@ export default function SettingsView({
   onDisconnect,
   onNavigate,
 }: SettingsViewProps) {
+  const [providers, setProviders] = useState<SearchProviderInfo[]>([]);
+  const [selectedProvider, setSelectedProvider] = useState<string>("AUTO");
+  const [isSavingProvider, setIsSavingProvider] = useState(false);
+
+  useEffect(() => {
+    void getSearchProviders(token).then((res) => {
+      setProviders(res);
+      const active = res.find((p) => p.active);
+      if (active) setSelectedProvider(active.id);
+    }).catch(() => {});
+  }, [token]);
+
+  const handleProviderChange = async (newVal: string) => {
+    setSelectedProvider(newVal);
+    setIsSavingProvider(true);
+    try {
+      await setSearchProvider(newVal, token);
+      const updated = await getSearchProviders(token);
+      setProviders(updated);
+    } catch (e) {
+      console.warn("Failed to update search provider:", e);
+    } finally {
+      setIsSavingProvider(false);
+    }
+  };
   const [activePersona, setActivePersona] = useState(() => {
     try {
       return localStorage.getItem("jarvis_voice_persona") || "jarvis";
@@ -168,6 +196,50 @@ export default function SettingsView({
             <dd>Local Offline Windows &amp; Browser Synthesis / F5-TTS Clones</dd>
           </div>
         </dl>
+      </div>
+
+      <div className="settings-section">
+        <div className="section-heading">
+          <h2>
+            <Globe size={16} style={{ display: "inline-block", marginRight: "6px", verticalAlign: "middle", color: "var(--accent)" }} />
+            Web Search Engine
+          </h2>
+          {isSavingProvider && (
+            <span style={{ fontSize: "11px", color: "var(--accent)" }}>Updating…</span>
+          )}
+        </div>
+        <p>
+          Configure how JARVIS browses the internet, extracts live facts, and researches technical documentation.
+        </p>
+        <div style={{ marginTop: "12px" }}>
+          <select
+            value={selectedProvider}
+            onChange={(e) => void handleProviderChange(e.target.value)}
+            disabled={isSavingProvider}
+            style={{
+              width: "100%",
+              padding: "9px 12px",
+              background: "rgba(0, 240, 255, 0.06)",
+              border: "1px solid rgba(0, 240, 255, 0.25)",
+              borderRadius: "8px",
+              color: "#d6e8fa",
+              fontSize: "12.5px",
+              outline: "none",
+              cursor: "pointer",
+            }}
+          >
+            {providers.map((p) => (
+              <option key={p.id} value={p.id} style={{ background: "#030a14", color: "#d6e8fa" }}>
+                {p.displayName} {p.active ? " (Active)" : ""}
+              </option>
+            ))}
+          </select>
+          {providers.find((p) => p.id === selectedProvider) && (
+            <p style={{ fontSize: "11px", color: "var(--muted)", marginTop: "6px" }}>
+              {providers.find((p) => p.id === selectedProvider)?.description}
+            </p>
+          )}
+        </div>
       </div>
 
       <div className="settings-section">

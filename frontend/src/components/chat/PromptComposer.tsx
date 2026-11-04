@@ -262,7 +262,7 @@ const PromptComposer = memo(function PromptComposer({
               className={`composer-tool-btn ${webSearch ? "active" : ""}`}
               onClick={() => onWebSearchChange(!webSearch)}
               disabled={busy}
-              title={webSearch ? "Web search enabled (DuckDuckGo)" : "Enable Web search"}
+              title={webSearch ? "Web search enabled (Live Internet & Chromium)" : "Enable Web search"}
             >
               <Globe size={13} />
               <span>Web search</span>
