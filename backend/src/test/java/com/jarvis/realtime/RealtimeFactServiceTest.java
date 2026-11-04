@@ -78,4 +78,27 @@ class RealtimeFactServiceTest {
         assertThat(report.summaryText()).contains("New OTT Movies This Week");
         assertThat(report.sources()).isNotEmpty();
     }
+
+    @Test
+    void detectsHistoricalCommodityQueries() {
+        assertThat(RealtimeFactService.isHistoricalCommodityQuery("current goald price compare with last 10 years")).isTrue();
+        assertThat(RealtimeFactService.isHistoricalCommodityQuery("list all the mont goald rate report")).isTrue();
+        assertThat(RealtimeFactService.isHistoricalCommodityQuery("gold price in 2017")).isTrue();
+        assertThat(RealtimeFactService.isHistoricalCommodityQuery("தங்கம் விலை கடந்த 10 ஆண்டுகள்")).isTrue();
+        assertThat(RealtimeFactService.isHistoricalCommodityQuery("gold rate today")).isFalse();
+    }
+
+    @Test
+    void historicalCommodityQueryIncludesHistoricalBenchmarks() {
+        String query = "list all the mont goald rate report for 2017";
+        RealtimeFactReport report = factService.gatherRealtimeFacts(query).block();
+
+        assertThat(report).isNotNull();
+        assertThat(report.summaryText()).contains("Verified 10-Year Indian Historical Gold Price Benchmark");
+        assertThat(report.summaryText()).contains("2017");
+        assertThat(report.summaryText()).contains("₹29,668");
+        assertThat(report.summaryText()).contains("January 2017");
+        assertThat(report.summaryText()).contains("₹28,900");
+        assertThat(report.summaryText()).contains("CRITICAL HISTORICAL ACCURACY DIRECTIVE");
+    }
 }

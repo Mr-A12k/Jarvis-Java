@@ -547,17 +547,18 @@ public class ChatController {
         var route = segmentRouter != null ? segmentRouter.route(contextualRequest.message()) : null;
         String activeModel = route != null ? route.model() : settings.chatModel();
 
+        // 1. Dedicated Real-Time Research & Fact Checking (live system clock, stocks, commodities, OTT)
+        if (realtimeFactService != null && realtimeFactService.isRealtimeQuery(contextualRequest.message())) {
+            return completeRealtimeFacts(contextualRequest);
+        }
+
+        // 2. Direct recall from previously learned web knowledge (for evergreen/static topics)
         if (knowledgeService != null) {
             Optional<LearnedKnowledge> recalled = knowledgeService.recall(contextualRequest.message());
             if (recalled.isPresent()) {
                 boolean isTamil = PromptFactory.isTamil(contextualRequest.message());
                 return Mono.just(new ChatReply(knowledgeService.formatRecalledAnswer(recalled.get(), isTamil), activeModel));
             }
-        }
-
-        // Dedicated Real-Time Research & Fact Checking
-        if (realtimeFactService != null && realtimeFactService.isRealtimeQuery(contextualRequest.message())) {
-            return completeRealtimeFacts(contextualRequest);
         }
 
         if (webSearch != null && isWebSearchQuery(contextualRequest.message())) {
@@ -588,7 +589,12 @@ public class ChatController {
         String activeSegment = route != null ? route.segment().name() : "GENERAL";
         String activeModel = route != null ? route.model() : settings.chatModel();
 
-        // 1. Direct recall from previously learned web knowledge
+        // 1. Real-time fact gathering & research model stream (live clock, commodities, stocks, OTT)
+        if (realtimeFactService != null && realtimeFactService.isRealtimeQuery(contextualRequest.message())) {
+            return streamRealtimeFacts(contextualRequest);
+        }
+
+        // 2. Direct recall from previously learned web knowledge (for evergreen/static topics)
         if (knowledgeService != null) {
             Optional<LearnedKnowledge> recalled = knowledgeService.recall(contextualRequest.message());
             if (recalled.isPresent()) {
@@ -599,11 +605,6 @@ public class ChatController {
                         event("done", new StreamData(null, null, null, null, activeSegment, activeModel))
                 );
             }
-        }
-
-        // 2. Real-time fact gathering & research model stream
-        if (realtimeFactService != null && realtimeFactService.isRealtimeQuery(contextualRequest.message())) {
-            return streamRealtimeFacts(contextualRequest);
         }
 
         // 3. Real-time web search stream with sources and deltas

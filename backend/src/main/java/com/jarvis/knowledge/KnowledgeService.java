@@ -214,9 +214,12 @@ public class KnowledgeService {
                 || lower.contains("market") || lower.contains("markets") || lower.contains("sensex")
                 || lower.contains("nifty") || lower.contains("crypto") || lower.contains("bitcoin")
                 || lower.contains("weather") || lower.contains("temperature") || lower.contains("score")
-                || lower.contains("match") || lower.contains("வானிலை") || lower.contains("தங்கம்")
+                || lower.contains("match") || lower.contains("time") || lower.contains("date")
+                || lower.contains("clock") || lower.contains("day today") || lower.contains("today")
+                || lower.contains("வானிலை") || lower.contains("தங்கம்")
                 || lower.contains("வெள்ளி") || lower.contains("பவுன்") || lower.contains("சவரன்")
-                || lower.contains("விலை") || lower.contains("பங்குச்சந்தை");
+                || lower.contains("விலை") || lower.contains("பங்குச்சந்தை")
+                || lower.contains("நேரம்") || lower.contains("தேதி") || lower.contains("மணி என்ன");
     }
 
     public static boolean isTimeSensitive(String query) {

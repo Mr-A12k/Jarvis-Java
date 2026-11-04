@@ -79,6 +79,15 @@ class KnowledgeServiceTest {
         );
         assertThat(goldResult).isNull();
 
+        // Date/time must not be committed to static memory
+        LearnedKnowledge timeResult = knowledgeService.learn(
+                "current date and time",
+                "The current date and time is Wednesday 4 November 2026",
+                List.of(),
+                "en"
+        );
+        assertThat(timeResult).isNull();
+
         // Legitimate static fact should be learned
         LearnedKnowledge fact = knowledgeService.learn(
                 "who developed Java",
@@ -107,6 +116,12 @@ class KnowledgeServiceTest {
         // Volatile query recall should always be empty even if somehow asked
         Optional<LearnedKnowledge> volatileRecall = knowledgeService.recall("what is the gold price today");
         assertThat(volatileRecall).isEmpty();
+
+        // Date and time queries must always be empty in recall
+        Optional<LearnedKnowledge> dateRecall = knowledgeService.recall("what is the current date and time");
+        assertThat(dateRecall).isEmpty();
+        Optional<LearnedKnowledge> timeRecall = knowledgeService.recall("what time is it right now");
+        assertThat(timeRecall).isEmpty();
 
         // Dispute query should bypass recall and invalidate related items
         Optional<LearnedKnowledge> disputeRecall = knowledgeService.recall("you are wrong about capital of Japan");
