@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("coding", "graph", "assistant")]
+    [ValidateSet("coding", "graph", "assistant", "media_studio")]
     [string]$View = "coding",
     [int]$Port = 18080,
     [int]$Width = 1600,

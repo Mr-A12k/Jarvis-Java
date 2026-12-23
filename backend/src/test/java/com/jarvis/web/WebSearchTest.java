@@ -11,6 +11,14 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class WebSearchTest {
+    @Test void documentationHomeLookupNeverBuildsUrlsFromSearchTerms() {
+        assertThat(DocumentationCatalog.lookup("PostgreSQL official documentation"))
+                .contains("https://www.postgresql.org/docs/");
+        assertThat(DocumentationCatalog.lookup("official docs for Python")).contains("https://docs.python.org/3/");
+        assertThat(DocumentationCatalog.lookup("Git docs")).contains("https://git-scm.com/doc");
+        assertThat(DocumentationCatalog.lookup("docs for http://localhost")).isEmpty();
+        assertThat(DocumentationCatalog.lookup("Python docs on strings")).isEmpty();
+    }
     @Test void extractsSourcesAndRejectsExecutableLinks() {
         var results=WebSearch.parse("""
           <div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.postgresql.org%2Fdocs%2F">Postgres &amp; SQL</a><div class="result__snippet">Official docs</div></div>
@@ -37,7 +45,7 @@ class WebSearchTest {
     }
     @Test void streamsSourcesBeforeAnswer() {
         var search=mock(WebSearch.class); var chat=mock(ChatService.class);
-        var sources=List.of(new WebSearch.Source(1,"Docs","https://example.com/","Evidence"));
+        var sources=List.of(new WebSearch.Source(1,"Docs","https://example.com/","Answer"));
         when(search.search("question")).thenReturn(Mono.just(sources));
         when(chat.stream(any(), anyString())).thenReturn(Flux.just("1"),Flux.just("Answer [1]"));
         StepVerifier.create(new WebController(search,chat).stream(new WebController.Request("question")))

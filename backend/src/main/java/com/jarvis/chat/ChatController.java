@@ -3,15 +3,11 @@ package com.jarvis.chat;
 import com.jarvis.common.ApiErrors;
 import com.jarvis.config.JarvisProperties;
 import com.jarvis.knowledge.KnowledgeService;
-import com.jarvis.knowledge.LearnedKnowledge;
-import com.jarvis.realtime.RealtimeFactReport;
 import com.jarvis.realtime.RealtimeFactService;
 import com.jarvis.realtime.RealtimeModelTrainingService;
-import com.jarvis.web.LocalWebDecision;
+import com.jarvis.web.GroundedResearch;
 import com.jarvis.web.WebSearch;
 import jakarta.validation.Valid;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
@@ -21,24 +17,19 @@ import reactor.core.publisher.Mono;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 
 @RestController
 @RequestMapping("/api/v1/chat")
 public class ChatController {
-    private static final Logger log = LoggerFactory.getLogger(ChatController.class);
 
     private final ChatService chat;
     private final JarvisProperties settings;
     private final com.jarvis.files.LocalFiles files;
     private final com.jarvis.database.DatabaseStore database;
-    private final KnowledgeService knowledgeService;
     private final WebSearch webSearch;
     private final RealtimeFactService realtimeFactService;
-    private final RealtimeModelTrainingService realtimeTrainingService;
     private final com.jarvis.ai.SegmentRouter segmentRouter;
 
     public ChatController(ChatService chat, JarvisProperties settings, com.jarvis.files.LocalFiles files, com.jarvis.database.DatabaseStore database) {
@@ -72,10 +63,8 @@ public class ChatController {
         this.settings = settings;
         this.files = files;
         this.database = database;
-        this.knowledgeService = knowledgeService;
         this.webSearch = webSearch;
         this.realtimeFactService = realtimeFactService;
-        this.realtimeTrainingService = realtimeTrainingService;
         this.segmentRouter = segmentRouter;
     }
 
@@ -90,37 +79,6 @@ public class ChatController {
                 .replaceAll("(?i)\\bphys\\b", "physics");
     }
 
-    private Flux<String> local(ChatRequest request) {
-        String normalizedMsg = normalizeQueryTypos(request.message());
-        ChatRequest normalizedRequest = Objects.equals(normalizedMsg, request.message()) ? request : new ChatRequest(normalizedMsg, request.history());
-        boolean isDispute = isCorrectionOrDispute(normalizedRequest.message());
-        if (isDispute && knowledgeService != null) {
-            knowledgeService.invalidate(normalizedRequest.message());
-        }
-
-        // 1. Dedicated Real-Time Research (Stock, Commodities, Datetime, Live Facts)
-        if (realtimeFactService != null && realtimeFactService.isRealtimeQuery(normalizedRequest.message())) {
-            return streamRealtimeFacts(normalizedRequest).filter(e -> "delta".equals(e.event())).map(e -> e.data().text());
-        }
-
-        // 2. Direct recall from previously learned web knowledge (only if not a dispute or volatile topic)
-        if (!isDispute && knowledgeService != null) {
-            Optional<LearnedKnowledge> recalled = knowledgeService.recall(normalizedRequest.message());
-            if (recalled.isPresent()) {
-                boolean isTamil = PromptFactory.isTamil(normalizedRequest.message());
-                return Flux.just(knowledgeService.formatRecalledAnswer(recalled.get(), isTamil));
-            }
-        }
-
-        // 3. Check if the query asks for internet research / real-time data
-        if (webSearch != null && isWebSearchQuery(normalizedRequest.message())) {
-            return executeWebSearchAndLearn(normalizedRequest);
-        }
-
-        // 4. Regular chat with memory and learned facts injected
-        return localChat(normalizedRequest);
-    }
-
     private Flux<String> localChat(ChatRequest request) {
         return Mono.fromCallable(() -> {
             String notes = files.state().notes();
@@ -129,14 +87,6 @@ public class ChatController {
                 StringBuilder context = new StringBuilder();
                 for (var memory : saved) context.append(memory.get("title")).append(": ").append(memory.get("content")).append('\n');
                 notes = com.jarvis.files.LocalFiles.clip(context.toString(), 150) + "\n" + com.jarvis.files.LocalFiles.clip(notes, 50);
-            }
-            if (knowledgeService != null) {
-                var learned = knowledgeService.listRecent(2);
-                if (!learned.isEmpty()) {
-                    StringBuilder kb = new StringBuilder();
-                    for (var item : learned) kb.append(item.query()).append(": ").append(item.answer()).append('\n');
-                    notes = notes + "\n" + com.jarvis.files.LocalFiles.clip(kb.toString(), 100);
-                }
             }
             return notes;
         }).subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
@@ -348,8 +298,8 @@ public class ChatController {
         if (stripped.matches("(?i)^(?:play|pause|resume|next|previous|prev|stop|skip)\\b.*")) return true;
         if (stripped.matches("(?i)^(?:volume|mute|unmute|silence|louder|quieter)\\b.*")
                 || stripped.contains("volume up") || stripped.contains("volume down")) return true;
-        if (stripped.contains("biometric") || stripped.contains("face") || stripped.contains("identity")
-                || stripped.contains("verify") || stripped.contains("authenticate")) return true;
+        if (stripped.contains("biometric") || stripped.matches(".*\\bface (?:scan|login|recognition|id)\\b.*") || stripped.contains("identity")
+                || stripped.contains("verify me") || stripped.contains("authenticate")) return true;
         if (stripped.contains("hardware") || stripped.contains("diagnostics") || stripped.contains("ram usage")
                 || stripped.contains("gpu status") || stripped.contains("system status") || stripped.contains("system health")) return true;
         if (stripped.matches("(?i)^(?:who are you|who am i|what is your name|my name|hello|hi|hey|good morning|good evening|good night)\\b.*")) return true;
@@ -388,6 +338,7 @@ public class ChatController {
         }
 
         if (hasReferent) {
+            lastTopic = Matcher.quoteReplacement(lastTopic);
             String resolved = message
                     .replaceAll("(?i)\\babout\\s+(?:that|this|it)\\b", "about " + lastTopic)
                     .replaceAll("(?i)\\bin\\s+(?:that|this|it)\\b", "in " + lastTopic)
@@ -451,22 +402,6 @@ public class ChatController {
             }
         }
 
-        // Fallback: check first sentence/heading of previous assistant turn
-        for (int i = history.size() - 1; i >= 0; i--) {
-            var turn = history.get(i);
-            if (turn.role() == ChatRequest.Role.assistant && turn.content() != null && !turn.content().isBlank()) {
-                String content = turn.content().replaceAll("<think>[\\s\\S]*?</think>", "").trim();
-                var boldMatcher = Pattern.compile("(?i)\\*\\*([A-Za-z0-9\\s]{3,35})\\*\\*").matcher(content);
-                if (boldMatcher.find()) {
-                    return boldMatcher.group(1).trim();
-                }
-                var phraseMatcher = Pattern.compile("(?i)(?:concept of|theory of|about|explaining|regarding|guide to)\\s+([A-Za-z0-9\\s]{3,35})(?:\\s|\\.|\\,|\\()").matcher(content);
-                if (phraseMatcher.find()) {
-                    return phraseMatcher.group(1).trim();
-                }
-            }
-        }
-
         return null;
     }
 
@@ -483,41 +418,6 @@ public class ChatController {
                 || lower.contains("cannot access real-time")
                 || lower.contains("unable to provide real-time")
                 || (lower.contains("cannot provide information about") && lower.contains("real-time")));
-    }
-
-    private Flux<String> executeWebSearchAndLearn(ChatRequest request) {
-        String cleanQuery = normalizeWebSearchQuery(request.message());
-
-        return webSearch.search(cleanQuery)
-                .flatMap(sources -> new LocalWebDecision(chat).select(cleanQuery, sources))
-                .flatMapMany(sources -> {
-                    if (sources.isEmpty()) {
-                        log.info("No external web evidence found for '{}'. Reporting retrieval failure explicitly.", cleanQuery);
-                        return Flux.just("⚠️ No verified web search results were found for \"" + cleanQuery + "\". No unsupported offline answer was substituted.");
-                    }
-                    String context = LocalWebDecision.context(sources, 360);
-                    StringBuilder answerBuffer = new StringBuilder();
-
-                    StringBuilder sourcesFooter = new StringBuilder("\n\n**Verified Sources:**\n");
-                    for (var src : sources) {
-                        sourcesFooter.append("- [").append(src.title()).append("](").append(src.url()).append(")\n");
-                    }
-
-                    return chat.stream(new ChatRequest(cleanQuery, request.history()), context)
-                            .concatWith(Mono.just(sourcesFooter.toString()))
-                            .doOnNext(answerBuffer::append)
-                            .doFinally(signal -> {
-                                if (knowledgeService != null && !answerBuffer.isEmpty()) {
-                                    List<String> urls = sources.stream().map(WebSearch.Source::url).filter(Objects::nonNull).toList();
-                                    String lang = PromptFactory.isTamil(cleanQuery) ? "ta" : "en";
-                                    knowledgeService.learn(cleanQuery, answerBuffer.toString(), urls, lang);
-                                }
-                            });
-                })
-                .onErrorResume(error -> {
-                    log.warn("Web search failed for '{}': {}. Reporting retrieval failure explicitly.", cleanQuery, error.getMessage());
-                    return Flux.just("⚠️ Web search retrieval failed: " + error.getMessage() + ". No unsupported offline answer was substituted.");
-                });
     }
 
     public record ChatReply(String text, String model) {}
@@ -540,212 +440,68 @@ public class ChatController {
 
     @PostMapping
     public Mono<ChatReply> complete(@Valid @RequestBody ChatRequest request) {
-        String normalizedMsg = normalizeQueryTypos(request.message());
-        String resolvedQuery = resolveContextualQuery(normalizedMsg, request.history());
-        ChatRequest contextualRequest = new ChatRequest(resolvedQuery, request.history());
-
-        var route = segmentRouter != null ? segmentRouter.route(contextualRequest.message()) : null;
-        String activeModel = route != null ? route.model() : settings.chatModel();
-
-        // 1. Dedicated Real-Time Research & Fact Checking (live system clock, stocks, commodities, OTT)
-        if (realtimeFactService != null && realtimeFactService.isRealtimeQuery(contextualRequest.message())) {
-            return completeRealtimeFacts(contextualRequest);
-        }
-
-        // 2. Direct recall from previously learned web knowledge (for evergreen/static topics)
-        if (knowledgeService != null) {
-            Optional<LearnedKnowledge> recalled = knowledgeService.recall(contextualRequest.message());
-            if (recalled.isPresent()) {
-                boolean isTamil = PromptFactory.isTamil(contextualRequest.message());
-                return Mono.just(new ChatReply(knowledgeService.formatRecalledAnswer(recalled.get(), isTamil), activeModel));
+        return responses(request).collectList().map(events -> {
+            StringBuilder reply = new StringBuilder();
+            String model = settings.chatModel();
+            for (var event : events) {
+                var data = event.data();
+                if ("delta".equals(event.event())) reply.append(data.text());
+                if (data.model() != null) model = data.model();
             }
-        }
-
-        if (webSearch != null && isWebSearchQuery(contextualRequest.message())) {
-            return executeWebSearchAndLearn(contextualRequest)
-                    .collectList()
-                    .map(parts -> new ChatReply(String.join("", parts), "jarvis-researcher:latest"));
-        }
-
-        return localChat(contextualRequest).collectList().flatMap(parts -> {
-            String combined = String.join("", parts);
-            if (webSearch != null && isRealTimeRefusal(combined)) {
-                log.info("Model gave real-time refusal for '{}'; triggering automatic reactive web search fallback", contextualRequest.message());
-                return executeWebSearchAndLearn(contextualRequest)
-                        .collectList()
-                        .map(webParts -> new ChatReply(String.join("", webParts), "jarvis-researcher:latest"));
-            }
-            return Mono.just(new ChatReply(combined, activeModel));
+            return new ChatReply(reply.toString(), model);
         });
     }
 
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<StreamData>> stream(@Valid @RequestBody ChatRequest request) {
-        String normalizedMsg = normalizeQueryTypos(request.message());
-        String resolvedQuery = resolveContextualQuery(normalizedMsg, request.history());
-        ChatRequest contextualRequest = new ChatRequest(resolvedQuery, request.history());
-
-        var route = segmentRouter != null ? segmentRouter.route(contextualRequest.message()) : null;
-        String activeSegment = route != null ? route.segment().name() : "GENERAL";
-        String activeModel = route != null ? route.model() : settings.chatModel();
-
-        // 1. Real-time fact gathering & research model stream (live clock, commodities, stocks, OTT)
-        if (realtimeFactService != null && realtimeFactService.isRealtimeQuery(contextualRequest.message())) {
-            return streamRealtimeFacts(contextualRequest);
-        }
-
-        // 2. Direct recall from previously learned web knowledge (for evergreen/static topics)
-        if (knowledgeService != null) {
-            Optional<LearnedKnowledge> recalled = knowledgeService.recall(contextualRequest.message());
-            if (recalled.isPresent()) {
-                boolean isTamil = PromptFactory.isTamil(contextualRequest.message());
-                String recalledText = knowledgeService.formatRecalledAnswer(recalled.get(), isTamil);
-                return Flux.just(
-                        event("delta", new StreamData(recalledText, null, null)),
-                        event("done", new StreamData(null, null, null, null, activeSegment, activeModel))
-                );
-            }
-        }
-
-        // 3. Real-time web search stream with sources and deltas
-        if (webSearch != null && isWebSearchQuery(contextualRequest.message())) {
-            return streamWebSearch(contextualRequest);
-        }
-
-        // 4. Regular chat stream with MoSM routing
-        return localChat(contextualRequest).map(text -> event("delta", new StreamData(text, null, null)))
-                .concatWith(Mono.fromSupplier(() -> event("done", new StreamData(null, null, null, null, activeSegment, activeModel))))
-                .onErrorResume(error -> {
-                    var safe = ApiErrors.modelError(error);
-                    return Mono.just(event("error", new StreamData(null, safe.code(), safe.getMessage())));
-                });
+        return responses(request).onErrorResume(error -> {
+            var safe = ApiErrors.modelError(error);
+            return Mono.just(event("error", new StreamData(null, safe.code(), safe.getMessage())));
+        });
     }
 
-    private Mono<ChatReply> completeRealtimeFacts(ChatRequest request) {
-        String query = request.message();
-        return realtimeFactService.gatherRealtimeFacts(query)
-                .flatMap(report -> {
-                    StringBuilder answerBuffer = new StringBuilder();
-                    StringBuilder footer = new StringBuilder("\n\n**Verified Real-Time Grounding:**\n");
-                    for (String src : report.sources()) {
-                        footer.append("- ").append(src).append("\n");
-                    }
+    private Flux<ServerSentEvent<StreamData>> responses(ChatRequest request) {
+        var query = ResearchQuery.resolve(request, false);
+        var route = segmentRouter == null ? null : segmentRouter.route(query.text());
+        String model = route == null ? settings.chatModel() : route.model();
+        String segment = route == null ? "GENERAL" : route.segment().name();
 
-                    return chat.stream(request, report.summaryText())
-                            .concatWith(Mono.just(footer.toString()))
-                            .doOnNext(answerBuffer::append)
-                            .collectList()
-                            .map(parts -> {
-                                String combined = String.join("", parts);
-                                if (realtimeTrainingService != null) {
-                                    String lang = PromptFactory.isTamil(query) ? "ta" : "en";
-                                    realtimeTrainingService.recordAndAutoTrain(
-                                            query,
-                                            report.summaryText(),
-                                            combined,
-                                            report.category(),
-                                            report.sources(),
-                                            lang
-                                    );
-                                }
-                                return new ChatReply(combined, "jarvis-researcher:latest");
-                            });
-                })
-                .onErrorResume(e -> {
-                    log.warn("Real-time fact gathering failed for '{}': {}. Falling back to chat model.", query, e.getMessage());
-                    return localChat(request).collectList().map(parts -> new ChatReply(String.join("", parts), settings.chatModel()));
-                });
+        Flux<ServerSentEvent<StreamData>> result;
+        if (query.specialized() && realtimeFactService != null && realtimeFactService.isRealtimeQuery(query.text())) {
+            segment = "RESEARCH";
+            result = realtimeFactService.gatherRealtimeFacts(query.text())
+                    .flatMapMany(report -> {
+                        if (report.summaryText().isBlank()) return Flux.just(delta(GroundedResearch.MISSING));
+                        // Return the tool's own measurements. Avoid rewriting them through a model.
+                        return Flux.just(delta(report.summaryText() + "\n\n**Data sources**\n- "
+                                + String.join("\n- ", report.sources())));
+                    }).onErrorReturn(delta("I couldn't retrieve the requested live data."));
+        } else if (query.research()) {
+            segment = "RESEARCH";
+            model = settings.chatModel();
+            result = GroundedResearch.retrieve(webSearch, chat, query.text())
+                    .flatMapMany(sources -> {
+                        if (sources.isEmpty()) return Flux.just(delta(GroundedResearch.MISSING));
+                        var first = event("sources", new StreamData(null, null, null, sources));
+                        var links = new StringBuilder("\n\n**Sources**\n");
+                        for (var source : sources) {
+                            links.append("- [").append(source.id()).append("] [")
+                                    .append(source.title().replaceAll("[\\[\\]]", ""))
+                                    .append("](<").append(source.url()).append(">)\n");
+                        }
+                        return Flux.just(first).concatWith(GroundedResearch.answer(chat, query.text(), sources)
+                                .map(this::delta)).concatWithValues(delta(links.toString()));
+                    }).onErrorResume(error -> Flux.just(delta("Web search retrieval failed: "
+                            + error.getMessage() + (error.getMessage() != null && error.getMessage().contains("offline answer")
+                                    ? "" : ". No unsupported offline answer was substituted."))));
+        } else {
+            result = localChat(new ChatRequest(query.text(), request.history())).map(this::delta);
+        }
+        return result.concatWithValues(event("done", new StreamData(null, null, null, null, segment, model)));
     }
 
-    private Flux<ServerSentEvent<StreamData>> streamRealtimeFacts(ChatRequest request) {
-        String query = request.message();
-        return realtimeFactService.gatherRealtimeFacts(query)
-                .flatMapMany(report -> {
-                    var sources = report.sources().stream()
-                            .map(s -> new WebSearch.Source(0, s, null, s))
-                            .toList();
-                    var sourcesEvent = Flux.just(event("sources", new StreamData(null, null, null, sources)));
-
-                    StringBuilder answerBuffer = new StringBuilder();
-                    StringBuilder footer = new StringBuilder("\n\n**Verified Real-Time Grounding:**\n");
-                    for (String src : report.sources()) {
-                        footer.append("- ").append(src).append("\n");
-                    }
-
-                    return sourcesEvent.concatWith(
-                            chat.stream(request, report.summaryText())
-                                    .concatWith(Mono.just(footer.toString()))
-                                    .doOnNext(answerBuffer::append)
-                                    .map(text -> event("delta", new StreamData(text, null, null)))
-                                    .doFinally(signal -> {
-                                        if (realtimeTrainingService != null && !answerBuffer.isEmpty()) {
-                                            String lang = PromptFactory.isTamil(query) ? "ta" : "en";
-                                            realtimeTrainingService.recordAndAutoTrain(
-                                                    query,
-                                                    report.summaryText(),
-                                                    answerBuffer.toString(),
-                                                    report.category(),
-                                                    report.sources(),
-                                                    lang
-                                            );
-                                        }
-                                    })
-                    ).concatWithValues(event("done", new StreamData(null, null, null, null, "RESEARCH", "jarvis-researcher:latest")));
-                })
-                .onErrorResume(error -> {
-                    log.warn("Real-time fact streaming failed for '{}': {}. Falling back to chat model with history.", query, error.getMessage());
-                    return localChat(request)
-                            .map(text -> event("delta", new StreamData(text, null, null)))
-                            .concatWith(Mono.fromSupplier(() -> event("done", new StreamData(null, null, null, null, "GENERAL", settings.chatModel()))));
-                });
-    }
-
-    private Flux<ServerSentEvent<StreamData>> streamWebSearch(ChatRequest request) {
-        String cleanQuery = normalizeWebSearchQuery(request.message());
-
-        return webSearch.search(cleanQuery)
-                .flatMap(sources -> new LocalWebDecision(chat).select(cleanQuery, sources))
-                .flatMapMany(sources -> {
-                    if (sources.isEmpty()) {
-                        log.info("No external web evidence found for '{}'. Reporting retrieval failure explicitly.", cleanQuery);
-                        String failMsg = "⚠️ No verified web search results were found for \"" + cleanQuery + "\". No unsupported offline answer was substituted.";
-                        return Flux.just(
-                                event("delta", new StreamData(failMsg, null, null, List.of())),
-                                event("done", new StreamData(null, null, null, null, "RESEARCH", "jarvis-researcher:latest"))
-                        );
-                    }
-
-                    var sourcesEvent = Flux.just(event("sources", new StreamData(null, null, null, sources)));
-                    String context = LocalWebDecision.context(sources, 360);
-                    StringBuilder answerBuffer = new StringBuilder();
-
-                    StringBuilder sourcesFooter = new StringBuilder("\n\n**Verified Sources:**\n");
-                    for (var src : sources) {
-                        sourcesFooter.append("- [").append(src.title()).append("](").append(src.url()).append(")\n");
-                    }
-
-                    return sourcesEvent.concatWith(
-                            chat.stream(new ChatRequest(cleanQuery, request.history()), context)
-                                    .concatWith(Mono.just(sourcesFooter.toString()))
-                                    .doOnNext(answerBuffer::append)
-                                    .map(text -> event("delta", new StreamData(text, null, null)))
-                                    .doFinally(signal -> {
-                                        if (knowledgeService != null && !answerBuffer.isEmpty()) {
-                                            List<String> urls = sources.stream().map(WebSearch.Source::url).filter(Objects::nonNull).toList();
-                                            String lang = PromptFactory.isTamil(cleanQuery) ? "ta" : "en";
-                                            knowledgeService.learn(cleanQuery, answerBuffer.toString(), urls, lang);
-                                        }
-                                    })
-                    ).concatWithValues(event("done", new StreamData(null, null, null, null, "RESEARCH", "jarvis-researcher:latest")));
-                })
-                .onErrorResume(error -> {
-                    log.warn("Web search stream failed for '{}': {}.", cleanQuery, error.getMessage());
-                    String failMsg = "⚠️ Web search retrieval failed: " + error.getMessage() + ". No unsupported offline answer was substituted.";
-                    return Flux.just(
-                            event("delta", new StreamData(failMsg, null, null, List.of())),
-                            event("done", new StreamData(null, null, null, null, "RESEARCH", "jarvis-researcher:latest"))
-                    );
-                });
+    private ServerSentEvent<StreamData> delta(String text) {
+        return event("delta", new StreamData(text, null, null));
     }
 
     private ServerSentEvent<StreamData> event(String type, StreamData data) {

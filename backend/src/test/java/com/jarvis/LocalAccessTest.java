@@ -18,6 +18,14 @@ class LocalAccessTest {
             .header("Origin","http://127.0.0.1:"+port).bodyValue(Map.of("message","calculate: 2+3"))
             .exchange().expectStatus().isOk();
     }
+    @Test void streamsTaskProgressAndRejectsUntrustedRequests() {
+        client().post().uri("/api/v1/tasks/stream").bodyValue(Map.of("text","desktop status"))
+            .exchange().expectStatus().isForbidden();
+        client().post().uri("/api/v1/tasks/stream").header("X-Jarvis-Local","1")
+            .bodyValue(Map.of("text","desktop status")).exchange().expectStatus().isOk()
+            .expectHeader().exists("X-Request-ID").expectBody(String.class)
+            .value(body -> org.assertj.core.api.Assertions.assertThat(body).containsSubsequence("running","completed","Platform:"));
+    }
     @Test void rejectsBrowserCrossSiteAndRebindingRequests() {
         client().get().uri("/api/v1/files/memory").exchange().expectStatus().isForbidden();
         client().get().uri("/api/v1/files/memory").header("X-Jarvis-Local","1")

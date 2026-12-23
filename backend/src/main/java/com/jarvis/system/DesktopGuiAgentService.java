@@ -111,10 +111,9 @@ public class DesktopGuiAgentService {
                                   SystemAppLauncher appLauncher) {
         this.dbStore = dbStore;
         this.appLauncher = appLauncher;
-        initRobot();
     }
 
-    private synchronized void initRobot() {
+    synchronized void initRobot() {
         if (robotInitialized) return;
         try {
             if (!GraphicsEnvironment.isHeadless()) {
@@ -258,7 +257,7 @@ public class DesktopGuiAgentService {
             initRobot();
             // High-reliability clipboard paste technique: handles newlines, emojis, unicode (Tamil, Hindi), and code cleanly
             StringSelection sel = new StringSelection(text);
-            Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+            Clipboard clipboard = clipboard();
             clipboard.setContents(sel, sel);
 
             Thread.sleep(50);
@@ -274,12 +273,12 @@ public class DesktopGuiAgentService {
                 Thread.sleep(delayMs);
             }
             long dur = System.currentTimeMillis() - start;
-            logAudit("TYPE_TEXT", text.length() > 30 ? text.substring(0, 30) + "..." : text,
+            logAudit("TYPE_TEXT", "text",
                     Map.of("length", text.length()), "SUCCESS", dur, null);
             return new DesktopGuiResult(true, "TYPE_TEXT", "Typed " + text.length() + " characters into active window", dur, Map.of("length", text.length()));
         } catch (Exception e) {
             long dur = System.currentTimeMillis() - start;
-            logAudit("TYPE_TEXT", text, Map.of("length", text.length()), "FAILED", dur, e.getMessage());
+            logAudit("TYPE_TEXT", "text", Map.of("length", text.length()), "FAILED", dur, e.getMessage());
             return new DesktopGuiResult(false, "TYPE_TEXT", "Failed to type text: " + e.getMessage(), dur, Map.of());
         }
     }
@@ -290,6 +289,8 @@ public class DesktopGuiAgentService {
         try {
             initRobot();
             int code = resolveKeyCode(key);
+            if (code == KeyEvent.VK_UNDEFINED || !key.matches("[A-Z0-9_]+"))
+                throw new IllegalArgumentException("Unsupported key");
             if (robot != null && code != KeyEvent.VK_UNDEFINED) {
                 robot.keyPress(code);
                 robot.keyRelease(code);
@@ -349,6 +350,8 @@ public class DesktopGuiAgentService {
                 if (clean.toUpperCase().contains("SHIFT")) sb.append("+");
                 if (clean.toUpperCase().contains("ALT")) sb.append("%");
                 String letter = tokens[tokens.length - 1].toLowerCase();
+                if (finalKey == KeyEvent.VK_UNDEFINED || !letter.matches("[a-z0-9]"))
+                    throw new IllegalArgumentException("Unsupported fallback hotkey");
                 sb.append(letter);
                 runPowerShell("[System.Windows.Forms.SendKeys]::SendWait('" + sb + "')");
             }
@@ -888,20 +891,31 @@ public class DesktopGuiAgentService {
         );
     }
 
-    private String runPowerShell(String script) throws IOException, InterruptedException {
+    Clipboard clipboard() {
+        return Toolkit.getDefaultToolkit().getSystemClipboard();
+    }
+
+    String runPowerShell(String script) throws IOException, InterruptedException {
         ProcessBuilder pb = new ProcessBuilder(
                 "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script
         );
         pb.redirectErrorStream(true);
         Process p = pb.start();
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                sb.append(line).append(System.lineSeparator());
-            }
+        var output = new java.util.concurrent.FutureTask<>(() -> p.getInputStream().readNBytes(1_048_577));
+        Thread.startVirtualThread(output);
+        try {
+            p.getOutputStream().close();
+            byte[] bytes = output.get(12, java.util.concurrent.TimeUnit.SECONDS);
+            if (bytes.length > 1_048_576) throw new IOException("Desktop helper output exceeded limit");
+            if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) || p.exitValue() != 0)
+                throw new IOException("Desktop helper failed");
+            return new String(bytes, StandardCharsets.UTF_8).trim();
+        } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException failure) {
+            throw new IOException("Desktop helper did not return a result", failure);
+        } finally {
+            if (p.isAlive()) p.destroyForcibly();
+            output.cancel(true);
+            p.getInputStream().close();
         }
-        p.waitFor();
-        return sb.toString().trim();
     }
 }

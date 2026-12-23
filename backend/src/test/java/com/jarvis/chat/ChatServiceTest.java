@@ -14,6 +14,15 @@ import reactor.test.StepVerifier;
 import static org.assertj.core.api.Assertions.*;
 
 class ChatServiceTest {
+    @Test void offlineDraftDoesNotStartInference() {
+        var provider = org.mockito.Mockito.mock(AiProvider.class);
+        org.mockito.Mockito.when(provider.health()).thenReturn(Mono.just(
+                new AiProvider.ModelHealth("unavailable", "test", "offline")));
+        var config = settings(Duration.ofSeconds(2));
+        var chat = new ChatService(provider, new PromptFactory(config), config);
+        StepVerifier.create(chat.draftEmail("draft a meeting invite")).expectNext("").verifyComplete();
+        org.mockito.Mockito.verify(provider, org.mockito.Mockito.never()).stream(org.mockito.ArgumentMatchers.any());
+    }
     @Test void fileQuestionsDoNotBypassEvidenceWithCalculatorOrLocalFacts() {
         var fake=new FakeProvider(); fake.response=Flux.just("Document result [1]");
         var service=service(fake,Duration.ofSeconds(1));

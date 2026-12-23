@@ -18,7 +18,7 @@ interface TopBarProps {
 }
 
 const VIEW_TITLES: Record<ActiveView, string> = {
-  assistant: "Assistant",
+  assistant: "JARVIS",
   voice: "Voice & Personas",
   database_memory: "Memories",
   files: "Files",
@@ -33,6 +33,7 @@ const VIEW_TITLES: Record<ActiveView, string> = {
   smarthome: "Smart Home",
   coding: "Coding Studio",
   graph: "Knowledge Graph",
+  media_studio: "Media Studio",
 };
 
 const TopBar = memo(function TopBar({

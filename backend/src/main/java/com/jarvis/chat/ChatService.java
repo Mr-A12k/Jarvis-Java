@@ -145,9 +145,31 @@ public class ChatService {
         return stream(request, evidence, true);
     }
 
+    /** Manual draft review is still available when the local model is offline. */
+    public Mono<String> draftEmail(String instruction) {
+        return provider.health().timeout(java.time.Duration.ofSeconds(4))
+                .filter(health -> "ready".equals(health.status()))
+                .flatMap(health -> respondOnly(new ChatRequest(
+                        "Write only a plain text email body. No headers or invented details. Request: " + instruction, List.of()))
+                        .collectList().map(parts -> String.join("", parts).replaceAll("(?s)<think>.*?</think>", "").strip()))
+                .timeout(java.time.Duration.ofSeconds(90))
+                .defaultIfEmpty("").onErrorReturn("");
+    }
+
+    /** Text generation only. Never dispatch generated text as an action. */
+    public Flux<String> respondOnly(ChatRequest request) {
+        return Flux.defer(() -> {
+            var route = segmentRouter == null ? null : segmentRouter.route(request.message());
+            var prompt = prompts.build(request, "", List.of(), route);
+            return Flux.using(admission::chat, lease -> provider.stream(prompt), ModelAdmission.Lease::close)
+                .timeout(settings.responseTimeout()).switchIfEmpty(Flux.error(new IllegalStateException("Empty model response")));
+        });
+    }
+
     private Flux<String> stream(ChatRequest request, String webContext, boolean files) {
         return Flux.defer(() -> {
-            if (!files) {
+            boolean grounded = !files && !webContext.isBlank() && !webContext.startsWith("User memory notes:");
+            if (!files && !grounded) {
                 if (voiceCommandDispatcher != null) {
                     var cmdResult = voiceCommandDispatcher.dispatch(request.message());
                     if (cmdResult.isPresent()) return Flux.just(cmdResult.get());
@@ -171,13 +193,12 @@ public class ChatService {
                 var goalResult = handleGoalRequest(request.message());
                 if (goalResult.isPresent()) return Flux.just(goalResult.get());
             }
-            var route = segmentRouter != null ? segmentRouter.route(request.message()) : null;
+            // Source-selection instructions must not be routed as a coding task.
+            var route = !grounded && segmentRouter != null ? segmentRouter.route(request.message()) : null;
             if (route != null) {
-                LOG.info("Segment routing: query='{}' -> segment={} model='{}'", 
-                        request.message().length() > 60 ? request.message().substring(0, 57) + "..." : request.message(),
-                        route.segment(), route.model());
+                LOG.info("Segment routing: segment={} model='{}'", route.segment(), route.model());
             }
-            var tools = (!files && mcpService != null) ? mcpService.discoverActiveTools() : List.<McpApprovalService.ToolInfo>of();
+            var tools = (!files && !grounded && mcpService != null) ? mcpService.discoverActiveTools() : List.<McpApprovalService.ToolInfo>of();
             var prompt = files ? prompts.buildFiles(request, webContext, route) : prompts.build(request, webContext, tools, route);
             var requestId = UUID.randomUUID();
             long start = System.nanoTime();

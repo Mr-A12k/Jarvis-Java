@@ -1,5 +1,7 @@
 # JARVIS AI
 
+Start with [Windows and Linux setup](LOCAL_START.md), [commands](docs/TASK_ENGINE.md), [local checks](docs/LOCAL_CHECKS.md), [logging](docs/LOGGING_AND_SECURITY.md) and [licensing](docs/OPEN_SOURCE_READINESS.md). These guides supersede the older Windows instructions below.
+
 > **A sovereign, local-first personal artificial intelligence assistant engineered with Java 21, Spring Boot, React, and local Ollama models.**
 > Features DeepSeek-R1 cognitive reasoning, hands-free wake word with instant voice barge-in, zero-shot neural voice cloning, multi-format RAG (PDF, DOCX, XLSX, PPTX), Model Context Protocol (MCP) tool execution with cryptographic approval gates, thread-isolated browser automation, desktop system controls, and continuous autonomous self-training.
 

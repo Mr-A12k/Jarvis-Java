@@ -59,40 +59,42 @@ public class FileController {
     @PostMapping("/propose") public Mono<LocalFiles.Proposal> propose(@Valid @RequestBody EditRequest r) { return io(() -> files.propose(r.path(),r.hash(),r.content())); }
     @PostMapping("/apply") public Mono<LocalFiles.Document> apply(@Valid @RequestBody IdRequest r) { return io(() -> files.apply(r.id())); }
     @PostMapping("/answer") public Mono<Answer> answer(@Valid @RequestBody Question r) {
-        return io(() -> {
-            var hits=new java.util.ArrayList<>(files.retrieve(r.message(), r.path()));
-            String notes=r.path() == null ? files.state().notes() : "";
-            return new Object[]{hits,notes};
-        }).flatMap(data -> {
-            @SuppressWarnings("unchecked") var hits=(java.util.List<LocalFiles.Hit>)data[0];
-            String notes=(String)data[1];
-            Mono<List<com.jarvis.rag.VectorStoreService.VectorHit>> vectorHitsMono =
-                (vectorStore != null) ? vectorStore.search(r.message(), 3, 0.45, r.path()).defaultIfEmpty(List.of()) : Mono.just(List.of());
-            return vectorHitsMono.flatMap(vectorHits -> {
-                for (var vh : vectorHits) {
-                    hits.add(new LocalFiles.Hit(vh.filePath(), vh.content()));
+        Mono<List<com.jarvis.rag.VectorStoreService.VectorHit>> vectors = vectorStore == null
+                ? Mono.just(List.of()) : vectorStore.search(r.message(), 3, 0.45, r.path())
+                    .defaultIfEmpty(List.of()).onErrorReturn(List.of());
+        return vectors.flatMap(found -> io(() -> {
+            var hits = new java.util.ArrayList<>(files.retrieve(r.message(), r.path()));
+            var terms = LocalFiles.searchTerms(r.message());
+            for (var hit : found) {
+                if (r.path() != null && !r.path().equals(hit.filePath())) continue;
+                try {
+                    if (!files.currentChunk(hit.filePath(), hit.content())) continue;
+                } catch (java.io.IOException | com.jarvis.common.ApiException stale) {
+                    continue;
                 }
-                if(hits.isEmpty() && notes.isBlank()) {
-                    return Mono.just(new Answer("Understanding: you want an answer from your files. No matching evidence was found. Index a relevant folder or provide a more specific question.",hits));
-                }
-                if (!notes.isBlank()) hits.add(new LocalFiles.Hit("Saved memory notes",LocalFiles.clip(notes,180)));
-                StringBuilder evidence=new StringBuilder();
-                for(int i=0;i<hits.size();i++) evidence.append("[").append(i+1).append("] ").append(LocalFiles.clip(hits.get(i).excerpt(),150)).append('\n');
-                return chat.streamFiles(new ChatRequest(r.message(),List.of()),evidence.toString()).collectList()
+                String excerpt = LocalFiles.excerpt(hit.content(), terms);
+                if (hits.stream().noneMatch(h -> excerpt.contains(h.excerpt()) || h.excerpt().contains(excerpt)))
+                    hits.add(new LocalFiles.Hit(hit.filePath(), excerpt));
+            }
+            if (r.path() == null) {
+                String notes = files.state().notes();
+                if (!java.util.Collections.disjoint(terms, LocalFiles.searchTerms(notes)))
+                    hits.add(new LocalFiles.Hit("Saved memory notes", LocalFiles.excerpt(notes, terms)));
+            }
+            return hits;
+        })).flatMap(hits -> {
+            if (hits.isEmpty()) return Mono.just(new Answer("No matching evidence was found. Index a relevant file or try a more specific question.",hits));
+            var evidence = new StringBuilder();
+            for (int i=0; i<hits.size(); i++) evidence.append('[').append(i+1).append("] ").append(hits.get(i).excerpt()).append('\n');
+            return chat.streamFiles(new ChatRequest(r.message(),List.of()),evidence.toString()).collectList()
                     .map(parts -> new Answer(checkedAnswer(String.join("",parts),hits),hits));
-            });
         });
     }
     static String checkedAnswer(String text,List<LocalFiles.Hit> hits) {
         if (text.strip().equals("The supplied excerpts do not answer this question.")) return text.strip();
-        var matcher=java.util.regex.Pattern.compile("\\[(\\d+)\\]").matcher(text);
-        boolean cited=false, valid=true;
-        while(matcher.find()) {
-            cited=true;
-            try { int id=Integer.parseInt(matcher.group(1)); if(id<1 || id>hits.size()) valid=false; }
-            catch(NumberFormatException e) { valid=false; }
-        }
-        if(cited && valid) return text;
+        var sources = new java.util.ArrayList<com.jarvis.web.WebSearch.Source>();
+        for (var hit : hits) sources.add(new com.jarvis.web.WebSearch.Source(sources.size()+1, "", "", hit.excerpt()));
+        if (com.jarvis.web.GroundedResearch.supported(text, sources)) return text;
         var fallback=new StringBuilder("I could not produce a reliably cited answer. Matching excerpts:\n");
         for(int i=0;i<hits.size();i++) fallback.append('[').append(i+1).append("] ")
             .append(LocalFiles.clip(hits.get(i).excerpt(),150)).append('\n');

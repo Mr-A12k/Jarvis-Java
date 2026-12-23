@@ -61,7 +61,7 @@ public class BiometricStore {
         if (!cache.containsKey(masterName.toLowerCase(Locale.ROOT))) {
             BiometricProfile master = BiometricProfile.createDefaultOwner(masterName);
             save(master);
-            log.info("Initialized default biometric profile for master user: {}", masterName);
+            log.info("Initialized default biometric profile");
         }
     }
 
@@ -76,9 +76,9 @@ public class BiometricStore {
                     cache.put(p.userName().toLowerCase(Locale.ROOT), p);
                 }
             }
-            log.info("Loaded {} biometric profiles from {}", cache.size(), storagePath);
+            log.info("Loaded biometric profiles");
         } catch (IOException e) {
-            log.error("Failed to load biometric profiles from {}", storagePath, e);
+            log.error("Failed to load biometric profiles ({})", e.getClass().getSimpleName());
         }
     }
 
@@ -115,7 +115,7 @@ public class BiometricStore {
             byte[] bytes = json.writerWithDefaultPrettyPrinter().writeValueAsBytes(new ArrayList<>(cache.values()));
             Files.write(storagePath, bytes);
         } catch (IOException e) {
-            log.error("Failed to persist biometric profiles to {}", storagePath, e);
+            log.error("Failed to persist biometric profiles ({})", e.getClass().getSimpleName());
         }
     }
 

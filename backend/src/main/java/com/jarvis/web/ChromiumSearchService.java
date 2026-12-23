@@ -97,7 +97,7 @@ public class ChromiumSearchService implements AutoCloseable {
                     page.setDefaultNavigationTimeout(timeoutMs);
 
                     String searchUrl = buildSearchUrl(query, provider);
-                    log.info("ChromiumSearchService: Navigating to [{}] via {}", searchUrl, provider);
+                    log.info("ChromiumSearchService: Navigating via {}", provider);
 
                     page.navigate(searchUrl, new Page.NavigateOptions().setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
 
@@ -120,11 +120,11 @@ public class ChromiumSearchService implements AutoCloseable {
                 }
             }).get(timeoutMs + 5000L, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            log.warn("ChromiumSearchService: Search timed out for '{}'", query);
+            log.warn("ChromiumSearchService: Search timed out");
             throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "SEARCH_TIMEOUT", "Chromium search timed out");
         } catch (Exception e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
-            log.warn("ChromiumSearchService: Search failed for '{}': {}", query, cause.getMessage());
+            log.warn("ChromiumSearchService: Search failed ({})", cause.getClass().getSimpleName());
             if (cause instanceof ApiException apiEx) throw apiEx;
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SEARCH_FAILED", "Chromium search failed: " + cause.getMessage());
         }
@@ -175,7 +175,7 @@ public class ChromiumSearchService implements AutoCloseable {
             }).get(timeoutMs + 5000L, TimeUnit.MILLISECONDS);
         } catch (Exception e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
-            log.warn("ChromiumSearchService: Failed to fetch documentation from {}: {}", url, cause.getMessage());
+            log.warn("ChromiumSearchService: Failed to fetch documentation ({})", cause.getClass().getSimpleName());
             return new CleanPageResult(url, "Error Fetching", "Could not fetch content: " + cause.getMessage(), System.currentTimeMillis() - start);
         }
     }

@@ -3184,7 +3184,7 @@ code {
 .empty-chat .starter-list {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  gap: 0 28px;
   max-width: 100%;
   margin-top: 28px;
 }
@@ -3199,10 +3199,11 @@ code {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
+  padding: 16px 2px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0;
   color: #cbd5e1;
   font-size: 12.5px;
   cursor: pointer;
@@ -3212,11 +3213,11 @@ code {
 }
 
 .starter-card:hover {
-  background: rgba(0, 240, 255, 0.09);
-  border-color: #00f0ff;
+  background: transparent;
+  border-color: rgba(0, 240, 255, 0.55);
   color: #ffffff;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 18px rgba(0, 240, 255, 0.25);
+  transform: translateX(3px);
+  box-shadow: none;
 }
 
 .starter-card-icon {
@@ -3238,6 +3239,28 @@ code {
 .starter-card:hover .starter-card-arrow {
   color: var(--accent, #00f0ff);
   transform: translate(2px, -2px);
+}
+
+.task-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 18px;
+  max-width: 680px;
+  border-top: 1px solid var(--line);
+}
+.task-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  color: #b8cbd8;
+  font-size: 12px;
+}
+.task-step-index { color: var(--accent); font-variant-numeric: tabular-nums; }
+.task-steps li strong { margin-left: auto; color: #86d7c5; font-weight: 500; }
+@media (prefers-reduced-motion: reduce) {
+  .starter-card, .starter-card-arrow, .composer, button { transition: none !important; animation: none !important; }
 }
 
 /* Claude-Style TopBar Enhancements */
@@ -3452,3 +3475,17 @@ code {
   padding: 8px 10px 4px;
   margin-top: 6px;
 }
+
+.mail-review { max-width: 760px; margin: 0 auto 2rem; padding: 1.4rem; background: #091624; border: 1px solid var(--line); border-radius: 16px; }
+.mail-review fieldset, .mail-review label { display: grid; gap: .6rem; min-width: 0; }
+.mail-review fieldset { gap: 1.1rem; margin-top: 1rem; }
+.mail-review label { color: #abc5d6; }
+.mail-review input:not([type=checkbox]), .mail-review textarea { padding: .8rem; width: 100%; background: #030d17; border: 1px solid #375166; border-radius: 8px; color: #edf7ff; }
+.mail-review button { justify-self: start; padding: .7rem 1rem; background: #123343; color: #acfbff; border-radius: 8px; }
+.mail-review .mail-review__approval { display: flex; align-items: center; }
+.mail-review [role=status] { margin-top: 1rem; }
+.task-steps li span:nth-child(2) { overflow-wrap: anywhere; }
+
+.composer-quick-actions { flex-wrap: wrap; }
+.speech-language { color-scheme: dark; max-width: 7rem; }
+.speech-language option { background: #111b26; color: #eef6ff; }

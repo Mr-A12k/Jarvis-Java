@@ -1,12 +1,12 @@
+import MailReview from "@/features/mail/MailReview";
 import { useEffect, useRef, useState } from "react";
 import type React from "react";
-import { ArrowUpRight, Zap, Code2, Globe, Brain } from "lucide-react";
 import type { Diagnostics, Health } from "@/api";
-import JarvisHologram from "@/JarvisHologram";
 import ChatMessage from "@/components/chat/ChatMessage";
 import type { Message } from "@/components/chat/ChatMessage";
 import PromptComposer from "@/components/chat/PromptComposer";
 import ModelInspector from "@/components/chat/ModelInspector";
+import ConversationWelcome from "@/components/chat/ConversationWelcome";
 
 interface ChatWorkspaceProps {
   token: string;
@@ -34,15 +34,6 @@ interface ChatWorkspaceProps {
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   attachedImage?: string | null;
   onAttachedImageChange?: (image: string | null) => void;
-}
-
-const STARTER_ICONS = [Zap, Code2, Globe, Brain];
-
-function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning, what can I help you with?";
-  if (hour < 18) return "Good afternoon, what can I help you with?";
-  return "Good evening, what can I help you with?";
 }
 
 export default function ChatWorkspace({
@@ -117,6 +108,7 @@ export default function ChatWorkspace({
     };
   }, []);
 
+  const [inspecting, setInspecting] = useState(false);
   return (
     <div className="chat-layout">
       <section className="chat-workspace" aria-label="Conversation" style={{ position: "relative" }}>
@@ -128,62 +120,18 @@ export default function ChatWorkspace({
           aria-relevant="additions text"
         >
           {messages.length === 0 ? (
-            <div className="empty-chat">
-              <JarvisHologram
-                mode="embedded"
-                state={busy ? "thinking" : "idle"}
-                onExpand={() => onHudOpenChange(true)}
-                telemetry={{
-                  ram: diagnostics?.ram
-                    ? `${diagnostics.ram.freeFormatted} free`
-                    : undefined,
-                  gpu: diagnostics?.gpu ? `${diagnostics.gpu.name}` : undefined,
-                  rom: diagnostics?.rom
-                    ? `${diagnostics.rom.freeFormatted} free`
-                    : undefined,
-                  model: health?.model,
-                }}
-              />
-              <span className="eyebrow">JARVIS / AT YOUR SERVICE</span>
-              <h1>{getTimeGreeting()}</h1>
-              <p>
-                Ask a question, explore an idea, or work through what's next.
-              </p>
-              <div className="starter-list">
-                {starters.map((s, idx) => {
-                  const Icon = STARTER_ICONS[idx % STARTER_ICONS.length];
-                  return (
-                    <div
-                      key={s}
-                      className="starter-card"
-                      onClick={() => {
-                        onDraftChange(s + ": ");
-                        textareaRef.current?.focus();
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          onDraftChange(s + ": ");
-                          textareaRef.current?.focus();
-                        }
-                      }}
-                    >
-                      <Icon size={16} className="starter-card-icon" />
-                      <span>{s}</span>
-                      <ArrowUpRight size={13} className="starter-card-arrow" />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <ConversationWelcome busy={busy} diagnostics={diagnostics} health={health} starters={starters}
+              onSelectStarter={onDraftChange} onOpenHud={() => onHudOpenChange(true)} textareaRef={textareaRef} />
           ) : (
             messages.map((m, idx) => (
+              <div key={m.id}>
               <ChatMessage
-                key={m.id}
                 message={m}
                 isStreaming={busy && idx === messages.length - 1 && m.role === "assistant"}
               />
+              {m.taskSteps?.at(-1)?.status === "review" && idx === messages.length - 1 &&
+                <MailReview token={token} command={m.taskSteps.at(-1)!.detail} />}
+              </div>
             ))
           )}
           <div ref={bottomRef} />
@@ -202,6 +150,7 @@ export default function ChatWorkspace({
         )}
 
         <PromptComposer
+          onInspector={() => setInspecting(value => !value)}
           token={token}
           draft={draft}
           onDraftChange={onDraftChange}
@@ -226,7 +175,7 @@ export default function ChatWorkspace({
         />
       </section>
 
-      <ModelInspector
+      {inspecting && <ModelInspector
         health={health}
         diagnostics={diagnostics}
         ready={ready}
@@ -239,7 +188,7 @@ export default function ChatWorkspace({
           onDraftChange(cmd + " ");
           textareaRef.current?.focus();
         }}
-      />
+      />}
     </div>
   );
 }

@@ -78,6 +78,24 @@ export type Source = {
   url: string;
   snippet: string;
 };
+
+export type TaskResult = {
+  status: "running" | "review" | "completed" | "unavailable" | "unsupported";
+  message: string;
+  steps: { tool: string; status: string; detail: string }[];
+  sources: Source[];
+  checkedAt: string;
+};
+
+export async function runTask(text: string, token: string, signal?: AbortSignal): Promise<TaskResult> {
+  const response = await checked(await fetch("/api/v1/tasks/run", {
+    method: "POST",
+    headers: { ...apiHeaders(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+    signal,
+  }));
+  return response.json() as Promise<TaskResult>;
+}
 export type StreamEvent = {
   type: string;
   data: {

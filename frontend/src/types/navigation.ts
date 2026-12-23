@@ -15,7 +15,8 @@ export type ActiveView =
   | "biometrics"
   | "goals"
   | "coding"
-  | "graph";
+  | "graph"
+  | "media_studio";
 
 export interface NavItemDef {
   id: ActiveView;

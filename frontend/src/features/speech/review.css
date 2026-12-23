@@ -1,0 +1,20 @@
+.transcript-review {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: .5rem .75rem;
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.transcript-review button {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: .6rem;
+  padding: .3rem .6rem;
+  cursor: pointer;
+}

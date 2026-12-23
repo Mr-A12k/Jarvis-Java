@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jarvis.common.ApiException;
 import com.jarvis.database.DatabaseStore;
+import com.jarvis.media.MediaStudioService;
 import com.jarvis.mcp.McpApprovalService;
 import com.jarvis.web.ChromiumSearchService;
 import com.jarvis.web.SearchProvider;
@@ -62,6 +63,7 @@ public class AiToolRegistry {
     private volatile WebSearch webSearch;
     private volatile ChromiumSearchService chromiumSearchService;
     private volatile DatabaseStore databaseStore;
+    private volatile MediaStudioService mediaStudioService;
 
     @Autowired
     public AiToolRegistry(
@@ -69,12 +71,14 @@ public class AiToolRegistry {
             ObjectMapper json,
             @Autowired(required = false) WebSearch webSearch,
             @Autowired(required = false) ChromiumSearchService chromiumSearchService,
-            @Autowired(required = false) DatabaseStore databaseStore) {
+            @Autowired(required = false) DatabaseStore databaseStore,
+            @Autowired(required = false) MediaStudioService mediaStudioService) {
         this.approvalService = approvalService;
         this.json = json != null ? json : new ObjectMapper();
         this.webSearch = webSearch;
         this.chromiumSearchService = chromiumSearchService;
         this.databaseStore = databaseStore;
+        this.mediaStudioService = mediaStudioService;
 
         if (this.approvalService != null) {
             this.approvalService.setNativeToolExecutor((name, args) -> {
@@ -87,6 +91,19 @@ public class AiToolRegistry {
         }
 
         registerBuiltInTools();
+    }
+
+    public AiToolRegistry(
+            McpApprovalService approvalService,
+            ObjectMapper json,
+            WebSearch webSearch,
+            ChromiumSearchService chromiumSearchService,
+            DatabaseStore databaseStore) {
+        this(approvalService, json, webSearch, chromiumSearchService, databaseStore, null);
+    }
+
+    public void setMediaStudioService(MediaStudioService mediaStudioService) {
+        this.mediaStudioService = mediaStudioService;
     }
 
     public PermissionPolicy getPermissionPolicy() {
@@ -191,6 +208,100 @@ public class AiToolRegistry {
                         return sb.isEmpty() ? "No matching database memories found for: " + q : sb.toString().strip();
                     }
                     return "No persistent database memories configured.";
+                }
+        ));
+
+        // 4. Media Studio: Photo Generation
+        registerTool(new ToolDefinition(
+                "generate_photo",
+                "Generates an image or photo from a descriptive text prompt using Stable Diffusion.",
+                Map.of("prompt", "Descriptive prompt of the image to generate",
+                       "negative_prompt", "Optional negative prompt of elements to avoid"),
+                false,
+                (args, sessionId) -> {
+                    String prompt = (String) args.getOrDefault("prompt", "");
+                    if (prompt.isBlank()) return "Error: prompt is required for generate_photo.";
+                    String negativePrompt = (String) args.getOrDefault("negative_prompt", "");
+                    if (mediaStudioService != null) {
+                        try {
+                            Map<String, Object> res = mediaStudioService.generatePhoto(prompt, negativePrompt, 512, 512, 25, 7.0);
+                            return "Generated photo successfully: " + res.getOrDefault("path", "") + " (details: " + res + ")";
+                        } catch (Exception e) {
+                            return "Photo generation failed: " + e.getMessage();
+                        }
+                    }
+                    return "Media Studio service is not available.";
+                }
+        ));
+
+        // 5. Media Studio: Animate Image
+        registerTool(new ToolDefinition(
+                "animate_image",
+                "Animates an existing image into a video using motion synthesis and AnimateDiff.",
+                Map.of("image_path", "Path to the input image file to animate",
+                       "prompt", "Description of the movement or animation to apply"),
+                false,
+                (args, sessionId) -> {
+                    String imagePath = (String) args.getOrDefault("image_path", "");
+                    String prompt = (String) args.getOrDefault("prompt", "");
+                    if (imagePath.isBlank()) return "Error: image_path is required for animate_image.";
+                    if (mediaStudioService != null) {
+                        try {
+                            Map<String, Object> res = mediaStudioService.generateVideo(prompt, imagePath, 16, 20, 8, 512, 512);
+                            return "Animated video successfully: " + res.getOrDefault("path", "") + " (details: " + res + ")";
+                        } catch (Exception e) {
+                            return "Image animation failed: " + e.getMessage();
+                        }
+                    }
+                    return "Media Studio service is not available.";
+                }
+        ));
+
+        // 6. Media Studio: Text-to-Video Generation
+        registerTool(new ToolDefinition(
+                "generate_video",
+                "Generates a video directly from a descriptive text prompt using AnimateDiff.",
+                Map.of("prompt", "Description of the scene and motion to generate as video"),
+                false,
+                (args, sessionId) -> {
+                    String prompt = (String) args.getOrDefault("prompt", "");
+                    if (prompt.isBlank()) return "Error: prompt is required for generate_video.";
+                    if (mediaStudioService != null) {
+                        try {
+                            Map<String, Object> res = mediaStudioService.generateVideo(prompt, null, 16, 20, 8, 512, 512);
+                            return "Generated video successfully: " + res.getOrDefault("path", "") + " (details: " + res + ")";
+                        } catch (Exception e) {
+                            return "Video generation failed: " + e.getMessage();
+                        }
+                    }
+                    return "Media Studio service is not available.";
+                }
+        ));
+
+        // 7. Media Studio: Voice Cloning TTS
+        registerTool(new ToolDefinition(
+                "generate_speech_clone",
+                "Clones a voice from a reference audio sample and speaks the provided text using F5-TTS.",
+                Map.of("sample_audio_path", "Path to reference sample audio file (.wav or .mp3)",
+                       "text", "Text to synthesize into speech using the cloned voice",
+                       "ref_text", "Optional transcription of the reference audio sample"),
+                false,
+                (args, sessionId) -> {
+                    String sampleAudioPath = (String) args.getOrDefault("sample_audio_path", "");
+                    String text = (String) args.getOrDefault("text", "");
+                    String refText = (String) args.getOrDefault("ref_text", "");
+                    if (sampleAudioPath.isBlank() || text.isBlank()) {
+                        return "Error: both sample_audio_path and text are required for generate_speech_clone.";
+                    }
+                    if (mediaStudioService != null) {
+                        try {
+                            Map<String, Object> res = mediaStudioService.generateVoice(text, sampleAudioPath, refText);
+                            return "Generated cloned speech successfully: " + res.getOrDefault("path", "") + " (details: " + res + ")";
+                        } catch (Exception e) {
+                            return "Voice clone generation failed: " + e.getMessage();
+                        }
+                    }
+                    return "Media Studio service is not available.";
                 }
         ));
     }

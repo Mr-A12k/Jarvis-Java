@@ -40,7 +40,7 @@ public class KnowledgeService {
             @Autowired(required = false) DatabaseStore databaseStore
     ) {
         this.storagePath = Path.of(storagePath).toAbsolutePath().normalize();
-        this.json = json != null ? json : new ObjectMapper();
+        this.json = (json != null ? json.copy() : new ObjectMapper()).findAndRegisterModules();
         this.databaseStore = databaseStore;
         loadCache();
     }
@@ -74,14 +74,14 @@ public class KnowledgeService {
 
         // Never learn user objections, complaints, or corrections as factual answers
         if (isDisputeOrCorrection(query)) {
-            log.info("Skipping learned knowledge commit for dispute/correction query: '{}'", query);
+            log.info("Skipping learned knowledge commit for dispute/correction query");
             return null;
         }
 
         // Volatile live topics (gold, silver, market rates, stock prices, weather) fluctuate in real-time
         // and must not be frozen into static memory
         if (isVolatileLiveTopic(query)) {
-            log.info("Skipping static knowledge cache for volatile/live market topic: '{}'", query);
+            log.info("Skipping static knowledge cache for volatile/live market topic");
             return null;
         }
 
@@ -92,7 +92,7 @@ public class KnowledgeService {
         for (int i = 0; i < cache.size(); i++) {
             LearnedKnowledge existing = cache.get(i);
             if (computeSimilarity(cleanQuery, existing.query()) > 0.80) {
-                log.info("Updating existing learned knowledge for query: {}", cleanQuery);
+                log.info("Updating existing learned knowledge");
                 LearnedKnowledge updated = new LearnedKnowledge(
                         existing.id(),
                         cleanQuery,
@@ -131,7 +131,7 @@ public class KnowledgeService {
             }
         }
 
-        log.info("Successfully learned new fact for: '{}' (ID: {})", cleanQuery, id);
+        log.info("Successfully learned new fact id={}", id);
         return item;
     }
 
@@ -145,7 +145,7 @@ public class KnowledgeService {
         boolean removed = cache.removeIf(item -> computeSimilarity(target, item.query()) >= 0.35
                 || (isVolatileLiveTopic(query) && isVolatileLiveTopic(item.query())));
         if (removed) {
-            log.info("Invalidated learned knowledge matching query: '{}'", query);
+            log.info("Invalidated learned knowledge");
             persistAll();
         }
         return removed;
@@ -159,14 +159,14 @@ public class KnowledgeService {
 
         // 1. If user is disputing or correcting a prior answer, never return cached memory
         if (isDisputeOrCorrection(query)) {
-            log.info("Query '{}' is a dispute/correction. Invalidating related memory and bypassing recall.", query);
+            log.info("Dispute/correction query: invalidating related memory and bypassing recall");
             invalidate(query);
             return Optional.empty();
         }
 
         // 2. Volatile live market prices/rates/weather should always be live-grounded
         if (isVolatileLiveTopic(query)) {
-            log.info("Query '{}' is volatile real-time data. Bypassing static knowledge recall.", query);
+            log.info("Volatile query: bypassing static knowledge recall");
             return Optional.empty();
         }
 
@@ -184,7 +184,7 @@ public class KnowledgeService {
         if (bestMatch != null && isTimeSensitive(query)) {
             long hoursAgo = java.time.Duration.between(bestMatch.learnedAt(), Instant.now()).toHours();
             if (hoursAgo >= 1) {
-                log.info("Learned knowledge for '{}' is stale ({} hours old, time-sensitive). Forcing fresh web search.", query, hoursAgo);
+                log.info("Learned knowledge is stale ({} hours old); forcing fresh web search", hoursAgo);
                 return Optional.empty();
             }
         }

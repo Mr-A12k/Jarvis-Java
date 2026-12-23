@@ -37,17 +37,17 @@ public class HealthController {
 
     @GetMapping("/segments")
     public Map<String, Object> segments() {
-        var mathInstalled = segmentRouter != null && segmentRouter.isModelInstalled("deepseek-r1:1.5b");
-        var codeInstalled = segmentRouter != null && segmentRouter.isModelInstalled("qwen2.5-coder:1.5b");
-        var generalInstalled = segmentRouter == null || segmentRouter.isModelInstalled(settings.chatModel());
+        var mathInstalled = segmentRouter != null && (segmentRouter.isModelInstalled("deepseek-r1:1.5b") || segmentRouter.isModelInstalled("jarvis-reasoner:latest"));
+        var codeInstalled = segmentRouter != null && (segmentRouter.isModelInstalled("jarvis-coder:latest") || segmentRouter.isModelInstalled("qwen2.5-coder:1.5b") || segmentRouter.isModelInstalled("deepseek-r1:1.5b"));
+        var generalInstalled = segmentRouter == null || segmentRouter.isModelInstalled("jarvis-general:latest") || segmentRouter.isModelInstalled("qwen3:1.7b") || segmentRouter.isModelInstalled(settings.chatModel());
         var installed = segmentRouter != null ? segmentRouter.getInstalledModels() : java.util.Set.of(settings.chatModel());
 
         return Map.of(
             "segments", java.util.List.of(
                 Map.of("id", "war", "name", "Combat & War Mode (House Party Protocol)", "targetModel", settings.chatModel(), "installed", true, "command", "/war"),
                 Map.of("id", "math", "name", "Mathematical Reasoning", "targetModel", "deepseek-r1:1.5b", "installed", mathInstalled, "command", "/math"),
-                Map.of("id", "code", "name", "Code Engineering", "targetModel", "qwen2.5-coder:1.5b", "installed", codeInstalled, "command", "/code"),
-                Map.of("id", "general", "name", "General & Voice Persona", "targetModel", settings.chatModel(), "installed", generalInstalled, "command", "/chat")
+                Map.of("id", "code", "name", "Code Engineering", "targetModel", "jarvis-coder:latest", "installed", codeInstalled, "command", "/code"),
+                Map.of("id", "general", "name", "General & Voice Persona", "targetModel", "jarvis-general:latest", "installed", generalInstalled, "command", "/chat")
             ),
             "installedModels", installed
         );

@@ -90,6 +90,12 @@ class RealtimeFactServiceTest {
 
     @Test
     void historicalCommodityQueryIncludesHistoricalBenchmarks() {
+        // Isolate history formatting from live quotes and the deliberately fixed clock.
+        factService = spy(factService);
+        doReturn(new RealtimeFactService.StockQuote("Gold", "GC=F", 2500, 2450, 50, 2, "USD"))
+                .when(factService).fetchQuote("GC=F");
+        doReturn(new RealtimeFactService.StockQuote("USD/INR", "INR=X", 85, 85, 0, 0, "INR"))
+                .when(factService).fetchQuote("INR=X");
         String query = "list all the mont goald rate report for 2017";
         RealtimeFactReport report = factService.gatherRealtimeFacts(query).block();
 

@@ -16,6 +16,21 @@ class ArithmeticTest {
         assertThatThrownBy(() -> calculator.answer("calculate: " + "(".repeat(30)+"1"+")".repeat(30))).isInstanceOf(com.jarvis.common.ApiException.class);
     }
     @Test void ordinaryQuestionsUseModel() { assertThat(calculator.answer("Explain quadratic equations")).isEmpty(); }
+    @Test void bilingualAndCodeSwitchedArithmeticIsDeterministic() {
+        assertThat(calculator.answer("கணக்கு: ௨௫ பெருக்கல் ௪ வகுத்தல் ௨")).contains("Calculator result: 50");
+        assertThat(calculator.answer("what is 7 plus 5?")).contains("Calculator result: 12");
+        assertThat(calculator.answer("கணக்கிடு 9 minus 4")).contains("Calculator result: 5");
+        assertThat(calculator.answer("கணக்கு என்ன 18 கூட்டல் 6 எவ்வளவு?")).contains("Calculator result: 24");
+        assertThat(calculator.answer("What is the weather today?")).isEmpty();
+    }
+    @Test void shortSpokenQuestionsAndOrdinaryProse() {
+        assertThat(calculator.answer("தமிழில் மட்டும் பதில் சொல்லுங்கள். ஒன்று கூட்டல் ஒன்று எத்தனை? இலக்கத்தில் மட்டும் பதில் தரவும்.")).contains("Calculator result: 2");
+        assertThat(calculator.answer("What is seven plus five?")).contains("Calculator result: 12");
+        assertThat(calculator.answer("ஏழு minus இரண்டு")).contains("Calculator result: 5");
+        assertThat(calculator.answer("What is len([1,2])?")).isEmpty();
+        assertThat(calculator.answer("Explain a/b + c")).isEmpty();
+        assertThat(calculator.answer("https://example.com/")).isEmpty();
+    }
     @Test void calculatorDoesNotInvokeModel() {
         var fake=new ChatServiceTest.FakeProvider();
         var settings=ChatServiceTest.settings(java.time.Duration.ofSeconds(1));

@@ -17,7 +17,18 @@ class DesktopGuiAgentTest {
     @BeforeEach
     void setUp() {
         SystemAppLauncher launcher = new SystemAppLauncher(false);
-        agentService = new DesktopGuiAgentService(null, launcher);
+        agentService = new DesktopGuiAgentService(null, launcher) {
+            @Override synchronized void initRobot() { /* Never control a physical desktop in this suite. */ }
+            @Override java.awt.datatransfer.Clipboard clipboard() {
+                return new java.awt.datatransfer.Clipboard("isolated-test");
+            }
+            @Override String runPowerShell(String script) {
+                if (script.contains("ConvertTo-Json"))
+                    return "{\"Id\":123,\"ProcessName\":\"editor\",\"MainWindowTitle\":\"Test file\"}";
+                if (script.contains("Cursor]::Position.X")) return "100,100";
+                return "OK";
+            }
+        };
         DesktopSystemService desktopService = new DesktopSystemService(false);
         desktopService.setAgentService(agentService);
         controller = new DesktopController(desktopService, agentService);

@@ -37,14 +37,14 @@ public class BiometricService {
     public void setActiveUser(BiometricProfile profile) {
         if (profile != null) {
             this.activeUser = profile;
-            log.info("Active user switched to: {} ({})", profile.userName(), profile.role());
+            log.info("Active user switched");
         }
     }
 
     public void resetActiveUserToMaster() {
         this.activeUser = store.findByUserName("Kabil")
                 .orElseGet(() -> BiometricProfile.createDefaultOwner("Kabil"));
-        log.info("Active user reset to master: {}", activeUser.userName());
+        log.info("Active user reset");
     }
 
     public boolean deleteProfile(String userName) {
@@ -92,7 +92,7 @@ public class BiometricService {
         }
 
         store.save(updated);
-        log.info("Enrolled face embedding for user '{}' (sample count: {})", trimmedName, updated.faceSamplesCount());
+        log.info("Enrolled face embedding");
         return updated;
     }
 
@@ -137,7 +137,7 @@ public class BiometricService {
         }
 
         store.save(updated);
-        log.info("Enrolled voice embedding for user '{}' (sample count: {})", trimmedName, updated.voiceSamplesCount());
+        log.info("Enrolled voice embedding");
         return updated;
     }
 

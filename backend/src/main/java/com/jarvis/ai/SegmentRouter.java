@@ -19,11 +19,11 @@ import java.util.regex.Pattern;
  * SegmentRouter: Routes user queries to specialized small language model segments.
  *
  * Implements the "Mixture of Small Models" / Segmented Knowledge architecture:
- * - MATH / REASONING: deepseek-r1:1.5b (DeepSeek-R1 Distilled CoT reasoning trace & mathematical proofs)
- * - CODING / TECHNICAL: qwen2.5-coder:1.5b / deepseek-r1:1.5b (Specialized code engineering & debugging)
+ * - MATH / REASONING: deepseek-r1:1.5b / jarvis-reasoner:latest (DeepSeek-R1 Distilled CoT reasoning trace & mathematical proofs)
+ * - CODING / TECHNICAL: jarvis-coder:latest / qwen2.5-coder:1.5b / deepseek-r1:1.5b (Specialized code engineering & debugging)
  * - RESEARCH: jarvis-researcher:latest (Real-time financial markets, OTT releases & verified live facts)
- * - WAR / COMBAT: qwen3:1.7b (Low-latency tactical battlefield persona)
- * - GENERAL / IRON MAN: qwen3:1.7b / default chat model (Conversational voice & system orchestration)
+ * - WAR / COMBAT: qwen3:1.7b / jarvis-general:latest (Low-latency tactical battlefield persona)
+ * - GENERAL / IRON MAN: jarvis-general:latest / qwen3:1.7b / default chat model (Conversational voice & system orchestration)
  *
  * If a specialized segment model is not yet installed in Ollama, gracefully falls back to settings.chatModel().
  */
@@ -35,10 +35,10 @@ public class SegmentRouter {
     public enum Segment {
         WAR("qwen3:1.7b", 0.85, "Combat & War Mode Tactical Segment"),
         MATH("deepseek-r1:1.5b", 0.2, "DeepSeek-R1 Cognitive Reasoning & Mathematical Proofs"),
-        CODE("qwen2.5-coder:1.5b", 0.2, "Code Engineering Segment"),
+        CODE("jarvis-coder:latest", 0.2, "Code Engineering Segment"),
         RESEARCH("jarvis-researcher:latest", 0.2, "Real-Time Fact Checking, Stock Markets & OTT Research Segment"),
         VISION("moondream:1.8b", 0.2, "Multimodal Vision & Screen Debugging Segment"),
-        GENERAL("qwen3:1.7b", 0.7, "General Assistant & Iron Man Persona");
+        GENERAL("jarvis-general:latest", 0.7, "General Assistant & Iron Man Persona");
 
         private final String defaultModel;
         private final double temperature;
@@ -198,10 +198,28 @@ public class SegmentRouter {
             return new RouteDecision(segment, "jarvis-reasoner:latest", segment.temperature(), reason + " (using jarvis-reasoner:latest)", true);
         }
 
-        // For CODE: If qwen2.5-coder is not installed, but deepseek-r1:1.5b is, leverage DeepSeek-R1 for code reasoning
-        if (segment == Segment.CODE && isModelInstalled("deepseek-r1:1.5b")) {
-            log.info("SegmentRouter: Routed code engineering to DeepSeek-R1 [deepseek-r1:1.5b] - {}", reason);
-            return new RouteDecision(segment, "deepseek-r1:1.5b", segment.temperature(), reason + " (using DeepSeek-R1 for code intelligence)", true);
+        // For CODE: Fallback chain: jarvis-coder:latest -> qwen2.5-coder:1.5b -> deepseek-r1:1.5b -> settings.chatModel()
+        if (segment == Segment.CODE) {
+            if (isModelInstalled("qwen2.5-coder:1.5b")) {
+                log.info("SegmentRouter: Routed code engineering to [qwen2.5-coder:1.5b] - {}", reason);
+                return new RouteDecision(segment, "qwen2.5-coder:1.5b", segment.temperature(), reason + " (using qwen2.5-coder:1.5b)", true);
+            }
+            if (isModelInstalled("deepseek-r1:1.5b")) {
+                log.info("SegmentRouter: Routed code engineering to DeepSeek-R1 [deepseek-r1:1.5b] - {}", reason);
+                return new RouteDecision(segment, "deepseek-r1:1.5b", segment.temperature(), reason + " (using DeepSeek-R1 for code intelligence)", true);
+            }
+        }
+
+        // For GENERAL: Fallback chain: jarvis-general:latest -> qwen3:1.7b -> settings.chatModel()
+        if (segment == Segment.GENERAL && isModelInstalled("qwen3:1.7b")) {
+            log.info("SegmentRouter: Routed general assistant to [qwen3:1.7b] - {}", reason);
+            return new RouteDecision(segment, "qwen3:1.7b", segment.temperature(), reason + " (using qwen3:1.7b)", true);
+        }
+
+        // For WAR: Fallback to jarvis-general:latest if qwen3:1.7b is not installed
+        if (segment == Segment.WAR && isModelInstalled("jarvis-general:latest")) {
+            log.info("SegmentRouter: Routed combat tactical to [jarvis-general:latest] - {}", reason);
+            return new RouteDecision(segment, "jarvis-general:latest", segment.temperature(), reason + " (using jarvis-general:latest)", true);
         }
 
         // Graceful fallback to default configured chat model (e.g. qwen3:1.7b)
@@ -243,6 +261,20 @@ public class SegmentRouter {
             if (!installed && s == Segment.MATH && isModelInstalled("jarvis-reasoner:latest")) {
                 active = "jarvis-reasoner:latest";
                 installed = true;
+            } else if (!installed && s == Segment.CODE) {
+                if (isModelInstalled("qwen2.5-coder:1.5b")) {
+                    active = "qwen2.5-coder:1.5b";
+                    installed = true;
+                } else if (isModelInstalled("deepseek-r1:1.5b")) {
+                    active = "deepseek-r1:1.5b";
+                    installed = true;
+                }
+            } else if (!installed && s == Segment.GENERAL && isModelInstalled("qwen3:1.7b")) {
+                active = "qwen3:1.7b";
+                installed = true;
+            } else if (!installed && s == Segment.WAR && isModelInstalled("jarvis-general:latest")) {
+                active = "jarvis-general:latest";
+                installed = true;
             }
             list.add(new SegmentInfo(
                     s.name(),
@@ -267,7 +299,8 @@ public class SegmentRouter {
     public void refreshInstalledModelsAsync() {
         lastModelCheckTime = System.currentTimeMillis();
         http.get().uri("/api/tags").retrieve().bodyToMono(JsonNode.class)
-                .doOnNext(body -> {
+                .timeout(java.time.Duration.ofSeconds(5))
+                .subscribe(body -> {
                     if (body.path("models").isArray()) {
                         Set<String> fresh = ConcurrentHashMap.newKeySet();
                         for (JsonNode m : body.path("models")) {
@@ -278,9 +311,7 @@ public class SegmentRouter {
                         installedModels.addAll(fresh);
                         log.debug("SegmentRouter: Updated installed models: {}", installedModels);
                     }
-                })
-                .doOnError(e -> log.debug("SegmentRouter: Failed to refresh installed models from Ollama: {}", e.getMessage()))
-                .subscribe();
+                }, error -> log.debug("Ollama model discovery unavailable ({})", error.getClass().getSimpleName()));
     }
 
     public Set<String> getInstalledModels() {

@@ -74,8 +74,60 @@ public class WebSearch {
         return search(query, this.activeProvider);
     }
 
+    // A second provider for short, non-live public fact questions. The host is fixed.
+    static boolean referenceQuestion(String query) {
+        return query.length() <= 180
+                && query.matches("(?i)^(?:(?:then what|who|where|when|what|why|how|which|did|is|was|explain|describe|define)\\b|.*\\b(?:movie|film|biography|history of)\\b).*")
+                && !query.matches("(?i).*\\b(?:today|this week|now|latest|recent|current|price|rate|market|weather|score|news|updates?|reviews?|ott|yesterday|tomorrow|live)\\b.*");
+    }
+
+    static String eventTopic(String query) {
+        if (!query.matches("(?i).*\\b(?:movie|film|novel|plot|story|climax|ending|hero|die|dead|dies|death|survive|killed|happ\\w+ to)\\b.*")) return "";
+        var setting = java.util.regex.Pattern.compile("(?i)\\b(?:in|during|of)\\s+(?:the\\s+)?([^?!.,]{2,70})[?!.]*$").matcher(query);
+        if (!setting.find()) return "";
+        return setting.group(1).replaceFirst("(?i)\\s+(?:climax|ending|after|before|right|at the)\\b.*", "").strip();
+    }
+
+    Mono<List<Source>> reference(String query) {
+        String setting = eventTopic(query);
+        if (!setting.isEmpty()) {
+            return client.get().uri("https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2"
+                            + "&generator=search&gsrsearch={topic}&gsrlimit=1&prop=extracts&explaintext=1&exlimit=1", setting)
+                    .header("User-Agent", "JarvisLocalResearch/1.0 (personal interactive search)")
+                    .retrieve().bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
+                    .timeout(Duration.ofSeconds(12)).map(WebSearch::referenceResults).defaultIfEmpty(List.of());
+        }
+        String topic = query.replaceFirst("(?i)^(?:(?:who|what|where|when|why|which|how many|how much)\\s+(?:(?:is|are|was|were|did|does|wrote|invented|discovered)\\s+)?|(?:explain|describe|define)\\s+)(?:the\\s+)?", "")
+                .replaceAll("(?i)\\b(?:does|have|did)\\b|[?!]", " ").replaceAll("\\s+", " ").strip();
+        if (topic.isEmpty()) return Mono.just(List.of());
+        return client.get().uri("https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2"
+                        + "&generator=search&gsrsearch={topic}&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exlimit=3", topic)
+                .header("User-Agent", "JarvisLocalResearch/1.0 (personal interactive search)")
+                .retrieve().bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
+                .timeout(Duration.ofSeconds(10)).map(WebSearch::referenceResults).defaultIfEmpty(List.of());
+    }
+
+    static List<Source> referenceResults(com.fasterxml.jackson.databind.JsonNode response) {
+        var pages = new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        response.path("query").path("pages").forEach(pages::add);
+        pages.sort(Comparator.comparingInt(page -> page.path("index").asInt()));
+        var sources = new ArrayList<Source>();
+        for (var page : pages) {
+            long id = page.path("pageid").asLong();
+            String title = page.path("title").asText("");
+            String extract = page.path("extract").asText("").strip();
+            if (id <= 0 || title.isBlank() || extract.isBlank() || extract.contains("may refer to:")) continue;
+            sources.add(new Source(sources.size() + 1, title, "https://en.wikipedia.org/?curid=" + id, clip(extract, 30000)));
+        }
+        return sources;
+    }
+
     public Mono<List<Source>> search(String query, SearchProvider provider) {
         SearchProvider targetProvider = provider != null ? provider : this.activeProvider;
+        if (targetProvider == SearchProvider.AUTO) {
+            var home = DocumentationCatalog.lookup(query);
+            if (home.isPresent()) return documentation(home.get()).onErrorResume(error -> searchHttp(query));
+        }
 
         // 1. Direct lightweight HTTP scraper
         if (targetProvider == SearchProvider.DUCKDUCKGO_HTTP || chromiumSearchService == null) {
@@ -89,7 +141,7 @@ public class WebSearch {
             return Mono.fromCallable(() -> chromiumSearchService.search(query, targetProvider, 5))
                     .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
                     .onErrorResume(e -> {
-                        log.warn("WebSearch: Chromium search via {} failed: {}. Falling back to HTTP.", targetProvider, e.getMessage());
+                        log.warn("WebSearch: Chromium search via {} failed ({}). Falling back to HTTP.", targetProvider, e.getClass().getSimpleName());
                         return searchHttp(query);
                     });
         }
@@ -101,13 +153,25 @@ public class WebSearch {
                     if (results != null && !results.isEmpty()) {
                         return Mono.just(results);
                     }
-                    log.info("WebSearch: Chromium returned empty results for '{}', falling back to HTTP.", query);
+                    log.info("WebSearch: Chromium returned empty results; falling back to HTTP.");
                     return searchHttp(query);
                 })
                 .onErrorResume(e -> {
-                    log.info("WebSearch: Chromium search failed for '{}' ({}), falling back to HTTP.", query, e.getMessage());
+                    log.info("WebSearch: Chromium search failed ({}); falling back to HTTP.", e.getClass().getSimpleName());
                     return searchHttp(query);
                 });
+    }
+
+    private Mono<List<Source>> documentation(String home) {
+        return client.get().uri(URI.create(home)).retrieve().bodyToMono(String.class)
+                .timeout(Duration.ofSeconds(8))
+                .filter(html -> !html.isBlank())
+                .map(html -> {
+                    String title = Jsoup.parse(html).title();
+                    String summary = extractPageText(html);
+                    if (title.isBlank() || summary.isBlank()) throw unavailable();
+                    return List.of(new Source(1, title, home, clip(summary, 1200)));
+                }).switchIfEmpty(Mono.error(WebSearch::unavailable));
     }
 
     private Mono<List<Source>> searchHttp(String query) {

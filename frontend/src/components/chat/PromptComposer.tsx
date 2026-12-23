@@ -1,13 +1,17 @@
-import { useState, useEffect, useRef, memo } from "react";
+import { useState, useEffect, memo } from "react";
 import type React from "react";
-import { ArrowUp, Globe, Mic, ShieldCheck, Square, Flame, Monitor } from "lucide-react";
+import { ArrowUp, Globe, Mic, Plus, AudioLines, Square, Flame, Monitor } from "lucide-react";
 import type { Diagnostics, Health } from "@/api";
 import { playJarvisSound } from "@/utils/audioEffects";
 import { fileToBase64 } from "@/utils/screenCapture";
 import ScreenCaptureBar from "./ScreenCaptureBar";
 import ScreenCaptureModal from "@/components/modals/ScreenCaptureModal";
+import { useDictation } from "@/features/speech/useDictation";
+import { TranscriptReview } from "@/features/speech/TranscriptReview";
+import { corrections, type Utterance } from "@/features/speech/corrections";
 
 interface PromptComposerProps {
+  onInspector: () => void;
   token: string;
   draft: string;
   onDraftChange: (text: string) => void;
@@ -32,6 +36,7 @@ interface PromptComposerProps {
 }
 
 const PromptComposer = memo(function PromptComposer({
+  onInspector,
   token,
   draft,
   onDraftChange,
@@ -62,7 +67,17 @@ const PromptComposer = memo(function PromptComposer({
     }
   });
   const [screenModalOpen, setScreenModalOpen] = useState(false);
-  const [textareaFocused, setTextareaFocused] = useState(false);
+
+  const [utterance, setUtterance] = useState<Utterance | null>(null);
+  const [storageNotice, setStorageNotice] = useState("");
+  const { language, chooseLanguage, phase, speechError, handleDictation } = useDictation(token, (text, detected) => {
+    setUtterance(!draft.trim() && text.length <= 200 ? { heard: text, language: detected } : null);
+    setStorageNotice("");
+    onDraftChange([draft.trim(), text].filter(Boolean).join(" "));
+    textareaRef.current?.focus();
+  });
+  const dictating = phase === "recording";
+  const transcribing = phase === "requesting" || phase === "transcribing";
 
   // Auto-resize textarea as user types
   useEffect(() => {
@@ -151,6 +166,8 @@ const PromptComposer = memo(function PromptComposer({
   };
 
   const handleSubmitWrapper = (e: React.FormEvent) => {
+    setUtterance(null);
+    setStorageNotice("");
     onSubmit(e);
     // Reset textarea height after submit
     if (textareaRef.current) {
@@ -169,6 +186,10 @@ const PromptComposer = memo(function PromptComposer({
       onDrop={handleDrop}
       onDragOver={handleDragOver}
     >
+      {speechError && <p role="alert">{speechError}</p>}
+      {storageNotice && <p role="status">{storageNotice}</p>}
+      {utterance && <TranscriptReview key={utterance.heard} input={utterance} draft={draft}
+        onChange={onDraftChange} onDismiss={() => setUtterance(null)} />}
       {health && !ready && (
         <div className="runtime-warning">
           {health.detail}{" "}
@@ -176,7 +197,7 @@ const PromptComposer = memo(function PromptComposer({
         </div>
       )}
 
-      <form className="composer" onSubmit={handleSubmitWrapper}>
+      <form className={`composer ${draft.trim() || attachedImage ? "has-input" : ""} ${warMode || webSearch ? "tools-on" : ""}`} onSubmit={handleSubmitWrapper}>
         {attachedImage && onAttachedImageChange && (
           <ScreenCaptureBar
             imageDataUrl={attachedImage}
@@ -197,14 +218,12 @@ const PromptComposer = memo(function PromptComposer({
               ? "Ask JARVIS about your screen… (e.g. Look at my screen and help me debug)"
               : webSearch
               ? "Ask JARVIS anything… (Web search enabled)"
-              : "Message JARVIS... (Shift+Enter for new line)"
+              : "Ask anything"
           }
-          rows={2}
+          rows={1}
           maxLength={webSearch ? 300 : 4000}
           aria-label="Message JARVIS"
           disabled={busy || voiceBusy}
-          onFocus={() => setTextareaFocused(true)}
-          onBlur={() => setTextareaFocused(false)}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -217,35 +236,33 @@ const PromptComposer = memo(function PromptComposer({
           }}
         />
 
-        {/* Keyboard shortcut hint — shown when focused and textarea is empty */}
-        {textareaFocused && !draft && (
-          <div className="textarea-hint">Shift+Enter for new line</div>
-        )}
-
         {/* Character counter */}
         {draft.length > 200 && (
           <span className="char-counter">{draft.length}/4000</span>
         )}
 
-        <div className="composer-bottom">
-          <span className="composer-status">
-            <span className="status-dot ready" /> Local chat{" "}
-            <span className="divider">/</span>{" "}
-            {health?.model ? (
-              <button
-                type="button"
-                className="model-pill"
-                onClick={handleOpenSettings}
-                title="Click to open settings"
-              >
-                {health.model.split(":")[0]}
-              </button>
-            ) : (
-              "Ollama"
-            )}
-          </span>
-
-          <div className="composer-quick-actions">
+        <button type="button" className="chat-add" aria-label="Tools" popoverTarget="chat-tools">
+          <Plus size={22} />
+        </button>
+        <div id="chat-tools" popover="auto" onClick={event => {
+          if ((event.target as Element).closest("button")) event.currentTarget.hidePopover();
+        }}>
+          <button type="button" className="composer-tool-btn" onClick={handleOpenSettings}>Model · {health?.model || "Ollama"}</button>
+            <button type="button" className="composer-tool-btn inspector-toggle" onClick={onInspector}>Toggle model details</button>
+          <select aria-label="Dictation language" title="Dictation language" className="composer-tool-btn speech-language"
+              value={language} disabled={phase !== "idle"}
+              onChange={event => chooseLanguage(event.target.value as typeof language)}>
+              <option value="auto">Auto</option>
+              <option value="en">English</option>
+              <option value="ta">தமிழ்</option>
+            </select>
+          <button type="button" className="composer-tool-btn" onClick={() => {
+            try {
+              corrections(localStorage).clear();
+              setUtterance(null);
+              setStorageNotice("Saved dictation corrections cleared.");
+            } catch { setStorageNotice("Browser storage unavailable."); }
+          }}>Clear saved dictation corrections</button>
             <button
               type="button"
               className={`composer-tool-btn screen-btn ${attachedImage ? "active" : ""}`}
@@ -279,6 +296,19 @@ const PromptComposer = memo(function PromptComposer({
               <span>{warMode ? "War Mode" : "War Mode"}</span>
             </button>
 
+        </div>
+        <div className="chat-controls">
+            <button
+              type="button"
+              className={`composer-tool-btn mic-btn ${dictating ? "recording" : ""}`}
+              onClick={handleDictation}
+              disabled={!dictating && !transcribing && (busy || voiceBusy)}
+              title={dictating ? "Stop recording" : transcribing ? "Cancel transcription" : "Dictate locally in English or Tamil"}
+            >
+              {dictating || transcribing ? <Square size={13} fill="currentColor" /> : <Mic size={19} />}
+              <span>{dictating ? "Stop dictation" : transcribing ? "Cancel" : "Dictate"}</span>
+            </button>
+
             <button
               type="button"
               className={`composer-tool-btn mic-btn ${voiceBusy ? "recording" : ""}`}
@@ -286,7 +316,7 @@ const PromptComposer = memo(function PromptComposer({
               disabled={busy && !voiceBusy}
               title={voiceBusy ? "Stop voice listening/speaking" : "Talk to JARVIS (Voice input)"}
             >
-              {voiceBusy ? <Square size={13} fill="currentColor" /> : <Mic size={14} />}
+              {voiceBusy ? <Square size={13} fill="currentColor" /> : <AudioLines size={20} />}
               <span>{voiceBusy ? "Stop" : "Voice"}</span>
             </button>
 
@@ -299,7 +329,7 @@ const PromptComposer = memo(function PromptComposer({
               >
                 <Square size={15} fill="currentColor" />
               </button>
-            ) : (
+            ) : draft.trim() || attachedImage ? (
               <button
                 className="send-button"
                 aria-label="Send message"
@@ -307,16 +337,11 @@ const PromptComposer = memo(function PromptComposer({
               >
                 <ArrowUp size={19} />
               </button>
-            )}
-          </div>
+            ) : null}
         </div>
       </form>
 
-      <div className="composer-caption">
-        <ShieldCheck size={12} /> Local inference. Answers can be wrong —
-        verify important details.
-        <span>Shift + Enter for a new line · Ctrl + V to paste screenshots</span>
-      </div>
+      <div className="composer-caption">JARVIS can make mistakes. Check important info.</div>
 
       <ScreenCaptureModal
         token={token}

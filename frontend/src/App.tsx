@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { saveChat } from "@/chatHistory";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { saveChat, readChatHistory, type SavedChat } from "@/chatHistory";
 import { X } from "lucide-react";
 import {
   approveMcpChallenge,
@@ -9,6 +9,7 @@ import {
   streamChat,
   streamVisionChat,
 } from "@/api";
+import { executeLocalTask, resolveFollowUp, STARTER_COMMANDS } from "@/features/tasks/taskCommands";
 import type { DatabaseStatus, Diagnostics, Health } from "@/api";
 import Sidebar from "@/components/layout/Sidebar";
 import TopBar from "@/components/layout/TopBar";
@@ -16,35 +17,29 @@ import ConnectionScreen from "@/components/connection/ConnectionScreen";
 import SettingsView from "@/components/settings/SettingsView";
 import ChatWorkspace from "@/components/chat/ChatWorkspace";
 import type { Message } from "@/components/chat/ChatMessage";
-import AutomationPanel from "@/panels/AutomationPanel";
-import SchedulerPanel from "@/panels/SchedulerPanel";
-import FilesPanel from "@/panels/FilesPanel";
-import DatabaseMemoriesPanel from "@/panels/DatabaseMemoriesPanel";
-import ShoppingPanel from "@/panels/ShoppingPanel";
-import BiometricsPanel from "@/panels/BiometricsPanel";
-import GoalPlannerPanel from "@/panels/GoalPlannerPanel";
-import VoicePanel from "@/panels/VoicePanel";
-import DesktopToolsPanel from "@/panels/DesktopToolsPanel";
-import SmartHomePanel from "@/panels/SmartHomePanel";
-import CodingAgentPanel from "@/panels/CodingAgentPanel";
-import NeuralGraphPanel from "@/panels/NeuralGraphPanel";
+const AutomationPanel = lazy(() => import("@/panels/AutomationPanel"));
+const SchedulerPanel = lazy(() => import("@/panels/SchedulerPanel"));
+const FilesPanel = lazy(() => import("@/panels/FilesPanel"));
+const DatabaseMemoriesPanel = lazy(() => import("@/panels/DatabaseMemoriesPanel"));
+const ShoppingPanel = lazy(() => import("@/panels/ShoppingPanel"));
+const BiometricsPanel = lazy(() => import("@/panels/BiometricsPanel"));
+const GoalPlannerPanel = lazy(() => import("@/panels/GoalPlannerPanel"));
+const VoicePanel = lazy(() => import("@/panels/VoicePanel"));
+const MediaStudioPanel = lazy(() => import("@/panels/MediaStudioPanel"));
+const DesktopToolsPanel = lazy(() => import("@/panels/DesktopToolsPanel"));
+const SmartHomePanel = lazy(() => import("@/panels/SmartHomePanel"));
+const CodingAgentPanel = lazy(() => import("@/panels/CodingAgentPanel"));
+const NeuralGraphPanel = lazy(() => import("@/panels/NeuralGraphPanel"));
 import { playJarvisSound } from "@/utils/audioEffects";
 import ConversationsDrawer from "@/components/modals/ConversationsDrawer";
 import McpApprovalModal from "@/components/modals/McpApprovalModal";
 import type { McpChallenge } from "@/components/modals/McpApprovalModal";
 import type { ActiveView } from "@/types/navigation";
 
-const STARTERS = [
-  "Explain how this codebase is structured",
-  "Help me debug an issue in my code",
-  "Write a Python script that processes CSV files",
-  "What can you do with the Coding Agent?",
-  "Search the web for the latest AI news",
-  "Analyze my desktop screen and suggest improvements",
-];
-
 export default function App() {
   const [token, setToken] = useState("");
+  const [collapsed, setCollapsed] = useState(false);
+  const [recent, setRecent] = useState<SavedChat[]>([]);
   const [localSession, setLocalSession] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
   const connected = localSession || !!token;
@@ -446,7 +441,15 @@ export default function App() {
           controller.signal,
           handleDelta
         );
-      } else {
+      } else if (!(await executeLocalTask(
+        resolveFollowUp(text, messages.at(-1)?.taskSteps), token, controller.signal,
+        (task) => {
+          if (task.message) handleDelta((answer ? "\n\n" : "") + task.message);
+          setMessages((prev) => prev.map((message) => message.id === id
+            ? { ...message, sources: [...(message.sources ?? []), ...task.sources], taskSteps: task.steps }
+            : message));
+        },
+      ))) {
         await streamChat(
           messageToSend,
           history,
@@ -520,11 +523,34 @@ export default function App() {
     textarea.current?.focus();
   }
 
+  useEffect(() => {
+    if (!connected || busy || conversationsDrawerOpen) return;
+    try { setRecent(readChatHistory().slice(0, 30)); }
+    catch { setRecent([]); }
+  }, [connected, busy, conversationsDrawerOpen, activeConversationId]);
+
   const ready = health?.status === "ready";
 
   return (
-    <div className="workspace">
+    <div className={`workspace ${collapsed ? "collapsed" : ""}`}>
       <Sidebar
+        collapse={() => { setMobileNav(false); if (window.innerWidth > 700) setCollapsed(true); }}
+        recent={connected && recent.length > 0 && (
+          <nav className="recent-chats" aria-label="Recent chats">
+            <h2>Chats</h2>
+            {recent.map(chat => (
+              <button key={chat.id} title={chat.title} disabled={busy || voiceBusy}
+                aria-current={activeConversationId === chat.id ? "page" : undefined}
+                onClick={() => {
+                  setActiveConversationId(chat.id);
+                  setMessages(chat.messages);
+                  setActiveView("assistant");
+                  setMobileNav(false);
+                  setError("");
+                }}>{chat.title}</button>
+            ))}
+          </nav>
+        )}
         activeView={activeView}
         onSelectView={(v) => {
           setActiveView(v);
@@ -545,7 +571,7 @@ export default function App() {
         onDisconnect={disconnect}
       />
 
-      <main>
+      <main><Suspense fallback={<p role="status">Loading workspace...</p>}>
         <TopBar
           activeView={activeView}
           connected={connected}
@@ -555,7 +581,7 @@ export default function App() {
           wakeWordActive={wakeWordActive}
           onToggleWakeWord={toggleWakeWord}
           mobileNav={mobileNav}
-          onToggleMobileNav={() => setMobileNav(!mobileNav)}
+          onToggleMobileNav={() => window.innerWidth > 700 ? setCollapsed(false) : setMobileNav(!mobileNav)}
           onOpenHud={() => setHudOpen(true)}
           onOpenSavedChats={() => setConversationsDrawerOpen(true)}
           modelName={health?.model ?? ""}
@@ -620,6 +646,8 @@ export default function App() {
             onNavigate={(v) => setActiveView(v)}
             mode="page"
           />
+        ) : activeView === "media_studio" ? (
+          <MediaStudioPanel token={token} />
         ) : activeView === "settings" ? (
           <SettingsView
             token={token}
@@ -654,7 +682,7 @@ export default function App() {
             onHudOpenChange={setHudOpen}
             onOpenSettings={() => setActiveView("settings")}
             onNavigate={(v) => setActiveView(v)}
-            starters={STARTERS}
+            starters={[...STARTER_COMMANDS]}
             bottomRef={bottom}
             textareaRef={textarea}
             attachedImage={attachedImage}
@@ -677,7 +705,7 @@ export default function App() {
             mode="compact"
           />
         )}
-      </main>
+      </Suspense></main>
 
       {conversationsDrawerOpen && (
         <ConversationsDrawer

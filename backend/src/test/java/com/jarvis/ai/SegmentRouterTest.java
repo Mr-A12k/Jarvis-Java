@@ -127,6 +127,39 @@ class SegmentRouterTest {
         assertThat(segments).isNotEmpty();
         assertThat(segments).anyMatch(s -> s.id().equals("MATH") && s.defaultModel().equals("deepseek-r1:1.5b"));
         assertThat(segments).anyMatch(s -> s.id().equals("RESEARCH") && s.defaultModel().equals("jarvis-researcher:latest"));
+        assertThat(segments).anyMatch(s -> s.id().equals("CODE") && s.defaultModel().equals("jarvis-coder:latest"));
+        assertThat(segments).anyMatch(s -> s.id().equals("GENERAL") && s.defaultModel().equals("jarvis-general:latest"));
+    }
+
+    @Test
+    void routesToJarvisCoderAndGeneralWhenInstalled() {
+        WebClient jarvisModelsClient = WebClient.builder().exchangeFunction(req -> Mono.just(ClientResponse.create(org.springframework.http.HttpStatus.OK)
+                .header("Content-Type", "application/json")
+                .body("{\"models\":[{\"name\":\"jarvis-coder:latest\"},{\"name\":\"jarvis-general:latest\"},{\"name\":\"qwen3:1.7b\"}]}")
+                .build())).build();
+
+        SegmentRouter customRouter = new SegmentRouter(settings, jarvisModelsClient);
+
+        var codeDecision = customRouter.route("Write a TypeScript function to calculate Fibonacci numbers with memoization");
+        assertThat(codeDecision.segment()).isEqualTo(SegmentRouter.Segment.CODE);
+        assertThat(codeDecision.model()).isEqualTo("jarvis-coder:latest");
+
+        var generalDecision = customRouter.route("Good morning Jarvis, are you operational?");
+        assertThat(generalDecision.segment()).isEqualTo(SegmentRouter.Segment.GENERAL);
+        assertThat(generalDecision.model()).isEqualTo("jarvis-general:latest");
+    }
+
+    @Test
+    void fallsBackToDeepSeekR1ForCodeWhenNeitherJarvisCoderNorQwenCoderInstalled() {
+        WebClient r1Client = WebClient.builder().exchangeFunction(req -> Mono.just(ClientResponse.create(org.springframework.http.HttpStatus.OK)
+                .header("Content-Type", "application/json")
+                .body("{\"models\":[{\"name\":\"deepseek-r1:1.5b\"},{\"name\":\"qwen3:1.7b\"}]}")
+                .build())).build();
+
+        SegmentRouter r1Router = new SegmentRouter(settings, r1Client);
+        var decision = r1Router.route("Write a Python script to sort a list");
+        assertThat(decision.segment()).isEqualTo(SegmentRouter.Segment.CODE);
+        assertThat(decision.model()).isEqualTo("deepseek-r1:1.5b");
     }
 
     @Test

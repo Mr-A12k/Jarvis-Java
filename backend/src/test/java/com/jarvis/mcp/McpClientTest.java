@@ -261,7 +261,9 @@ class McpClientTest {
     @Test
     void approvalServiceExecutesSafeAndConsequentialToolsViaTransport() throws Exception {
         Path tempAudit = Files.createTempFile("mcp-audit-manager-test", ".jsonl");
-        try {
+        // PipedInputStream treats a terminated writer as a broken pipe. Keep one writer
+        // alive for both requests even on machines with only one common-pool worker.
+        try (var writer = java.util.concurrent.Executors.newSingleThreadExecutor()) {
             McpStdioTransport transport = new McpStdioTransport("active-srv", clientIn, clientOut, json, Duration.ofSeconds(3));
             transport.start();
 
@@ -290,7 +292,7 @@ class McpClientTest {
 
             // 1. Safe tool execution -> directly calls transport
             CompletableFuture<McpApprovalService.ExecutionResult> safeFuture = CompletableFuture.supplyAsync(() ->
-                    service.requestToolExecution("get_notes", Map.of())
+                    service.requestToolExecution("get_notes", Map.of()), writer
             );
 
             String safeReq = serverReader.readLine();
@@ -308,7 +310,7 @@ class McpClientTest {
 
             // 3. User approves challenge -> calls transport
             CompletableFuture<McpApprovalService.ExecutionResult> approveFuture = CompletableFuture.supplyAsync(() ->
-                    service.processApproval(challengeResult.challengeId(), true)
+                    service.processApproval(challengeResult.challengeId(), true), writer
             );
 
             String delReq = serverReader.readLine();

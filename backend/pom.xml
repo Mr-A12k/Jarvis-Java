@@ -6,6 +6,7 @@
   <name>JARVIS local assistant</name>
   <properties>
     <java.version>21</java.version>
+    <jarvis.build.directory>target</jarvis.build.directory>
     <spring-ai.version>1.1.8</spring-ai.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
@@ -33,6 +34,7 @@
     <dependency><groupId>io.projectreactor</groupId><artifactId>reactor-test</artifactId><scope>test</scope></dependency>
   </dependencies>
   <build>
+  <directory>${jarvis.build.directory}</directory>
   <resources>
     <resource><directory>src/main/resources</directory></resource>
     <resource><directory>../frontend/dist</directory><targetPath>static</targetPath></resource>

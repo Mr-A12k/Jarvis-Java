@@ -28,7 +28,7 @@ try {
         $env:JARVIS_DATABASE_TEST = 'true'
         Push-Location "$JarvisRoot/backend"
         try {
-            & mvn.cmd -B -ntp "-Dmaven.repo.local=$JarvisRoot/.tools/m2" '-Dtest=LiveDatabaseTest,DatabaseApiTest' test
+            & mvn.cmd -B -ntp '-Dtest=LiveDatabaseTest,DatabaseApiTest' test
             if ($LASTEXITCODE -ne 0) { throw 'Backend database tests failed' }
         } finally { Pop-Location; $env:JARVIS_DATABASE_TEST = $previousTest }
     }

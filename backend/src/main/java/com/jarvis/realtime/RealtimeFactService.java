@@ -44,7 +44,7 @@ public class RealtimeFactService {
     );
 
     private static final Pattern OTT_PATTERN = Pattern.compile(
-            "(?i)\\b(?:ott|movie|movies|film|films|cinema|releasing this week|released this week|this week release|netflix|prime video|hotstar|disney\\+|zee5|aha|sonyliv|box office|theatre release|theatre releases|திரைப்படம்|வெளியீடு)\\b"
+            "(?i)\\b(?:ott|latest movies|new movies|movies this week|films this week|releasing this week|released this week|this week release|netflix|prime video|hotstar|disney\\+|zee5|aha|sonyliv|box office|theatre release|theatre releases|திரைப்படம்|வெளியீடு)\\b"
     );
 
     private static final Pattern DATETIME_PATTERN = Pattern.compile(
@@ -117,7 +117,7 @@ public class RealtimeFactService {
         this.json = json != null ? json : new ObjectMapper();
         this.clock = clock != null ? clock : Clock.systemDefaultZone();
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(4))
+                .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
     }
@@ -289,7 +289,9 @@ public class RealtimeFactService {
 
         if (isGold || isSilver) {
             StockQuote usdInrQuote = fetchQuote("INR=X");
-            double usdInr = (usdInrQuote != null && usdInrQuote.price() > 0) ? usdInrQuote.price() : 95.18;
+            if (usdInrQuote == null || !(usdInrQuote.price() > 0))
+                return isTamil ? "டாலர் மாற்று விகிதம் கிடைக்கவில்லை." : "USD/INR unavailable. Cannot estimate a local price.";
+            double usdInr = usdInrQuote.price();
             StringBuilder commoditySb = new StringBuilder();
 
             if (isGold) {
@@ -515,7 +517,7 @@ public class RealtimeFactService {
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
-                    .timeout(Duration.ofSeconds(4))
+                    .timeout(Duration.ofSeconds(15))
                     .GET()
                     .build();
 
@@ -534,15 +536,17 @@ public class RealtimeFactService {
                     return null;
                 }
                 double price = meta.path("regularMarketPrice").asDouble(0.0);
-                double prevClose = meta.path("chartPreviousClose").asDouble(price);
-                if (price <= 0.0 && prevClose <= 0.0) {
+                double prevClose = meta.path("chartPreviousClose").asDouble(0);
+                if (!Double.isFinite(price) || !Double.isFinite(prevClose) || price <= 0.0 || prevClose <= 0.0) {
                     return null;
                 }
-                String currency = meta.path("currency").asText("USD");
+                String currency = meta.path("currency").asText("");
+                if (currency.isBlank() || !sym.equalsIgnoreCase(symbol)) return null;
                 double change = price - prevClose;
                 double changePercent = prevClose != 0 ? (change / prevClose) * 100.0 : 0.0;
 
                 long quoteTime = meta.path("regularMarketTime").asLong(0L);
+                if (quoteTime <= 0 || quoteTime > clock.instant().getEpochSecond()) return null;
                 String exchangeName = meta.path("exchangeName").asText("");
                 String exchangeTimezone = meta.path("exchangeTimezoneName").asText("UTC");
 

@@ -15,7 +15,8 @@ import {
   Volume2,
   Pencil,
 } from "lucide-react";
-import type { Source, Turn } from "@/api";
+import type { Source, Turn, TaskResult } from "@/api";
+import TaskActivity from "@/features/tasks/TaskActivity";
 import CodeBlock from "./CodeBlock";
 
 export type Message = Turn & {
@@ -25,6 +26,7 @@ export type Message = Turn & {
   imageUrl?: string;
   segment?: string;
   model?: string;
+  taskSteps?: TaskResult["steps"];
 };
 
 interface ChatMessageProps {
@@ -205,63 +207,7 @@ const ChatMessage = memo(function ChatMessage({ message, isStreaming = false }: 
   );
 
   return (
-    <article className={`message ${message.role}`}>
-      <div className="message-author">
-        {isAssistant ? (
-          <>
-            <span className="mini-mark">J</span>
-            <span className="author-name">JARVIS</span>
-            {message.model && (
-              <span
-                className="segment-chip"
-                style={{
-                  fontSize: "10px",
-                  padding: "1px 7px",
-                  borderRadius: "999px",
-                  marginLeft: "8px",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                  background: message.model.includes("deepseek") || message.model.includes("reasoner")
-                    ? "rgba(168, 85, 247, 0.15)"
-                    : message.model.includes("researcher")
-                    ? "rgba(16, 185, 129, 0.15)"
-                    : message.model.includes("coder")
-                    ? "rgba(59, 130, 246, 0.15)"
-                    : "rgba(56, 189, 248, 0.12)",
-                  color: message.model.includes("deepseek") || message.model.includes("reasoner")
-                    ? "#c084fc"
-                    : message.model.includes("researcher")
-                    ? "#34d399"
-                    : message.model.includes("coder")
-                    ? "#60a5fa"
-                    : "#38bdf8",
-                  border: `1px solid ${message.model.includes("deepseek") || message.model.includes("reasoner") ? "rgba(168, 85, 247, 0.3)" : message.model.includes("researcher") ? "rgba(16, 185, 129, 0.3)" : "rgba(56, 189, 248, 0.25)"}`,
-                  fontWeight: 500,
-                  letterSpacing: "0.02em"
-                }}
-                title={`MoSM Segment: ${message.segment || "General"} | Served by ${message.model}`}
-              >
-                {message.model.includes("deepseek") || message.model.includes("reasoner") ? (
-                  <>🧠 DeepSeek-R1 (1.5B)</>
-                ) : message.model.includes("researcher") ? (
-                  <>📈 JARVIS-Researcher</>
-                ) : message.model.includes("coder") ? (
-                  <>💻 Coder 1.5B</>
-                ) : (
-                  <>⚡ {message.model.split(":")[0]}</>
-                )}
-              </span>
-            )}
-          </>
-        ) : (
-          <>
-            <span className="user-avatar-round">You</span>
-            <span className="author-name">You</span>
-          </>
-        )}
-      </div>
-
+    <article aria-label={isAssistant ? "JARVIS" : "You"} className={`message ${message.role}`}>
       {/* User message content wrapped in subtle bubble */}
       {!isAssistant ? (
         <div className="user-message-bubble">
@@ -297,6 +243,7 @@ const ChatMessage = memo(function ChatMessage({ message, isStreaming = false }: 
         </div>
       ) : (
         <div className="message-content">
+          {message.taskSteps && <TaskActivity steps={message.taskSteps} />}
           {/* Attached Screen Capture / Multimodal Image */}
           {message.imageUrl && (
             <div className="message-attached-image-wrapper">
@@ -363,14 +310,14 @@ const ChatMessage = memo(function ChatMessage({ message, isStreaming = false }: 
             </div>
           )}
 
-          {/* Verified Web Sources Card */}
+          {/* Sources Card */}
           {message.sources && message.sources.length > 0 && (
             <div className="web-sources-card">
               <div className="web-sources-header">
                 <div className="web-sources-header-left">
                   <Globe size={13} className="text-cyan-400" />
                   <span className="web-sources-title">
-                    Verified Web Sources ({message.sources.length})
+                    Sources ({message.sources.length})
                   </span>
                 </div>
               </div>

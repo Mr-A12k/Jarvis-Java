@@ -8,6 +8,19 @@ import org.junit.jupiter.api.*;
 import static org.assertj.core.api.Assertions.*;
 
 class LocalFilesTest {
+    @Test void checksCurrentChunksAndKeepsDistantMatchesInView() throws Exception {
+        Path path = root.resolve("plan.md");
+        String line = "context ".repeat(80) + "milestone April";
+        Files.writeString(path, "the previous plan was a draft\n" + line);
+        files.index(root.toString());
+        assertThat(files.retrieve("What is the milestone?")).hasSize(1)
+                .first().extracting(LocalFiles.Hit::excerpt).asString().contains("milestone April");
+        assertThat(files.retrieve("what is the deadline?")).isEmpty();
+        assertThat(files.currentChunk(path.toString(), line)).isTrue();
+        Files.writeString(path, "milestone May");
+        assertThat(files.currentChunk(path.toString(), line)).isFalse();
+    }
+
     @Test void pdfDocumentsAreIndexedAndRemainReadOnly() throws Exception {
         Path path=root.resolve("plan.PDF");
         byte[] original=PdfTextTest.pdf("Project budget is 400.",1,false);

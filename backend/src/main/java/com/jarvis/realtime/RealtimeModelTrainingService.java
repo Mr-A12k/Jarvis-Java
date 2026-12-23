@@ -37,6 +37,8 @@ public class RealtimeModelTrainingService {
 
     private static final Logger log = LoggerFactory.getLogger(RealtimeModelTrainingService.class);
 
+    @Value("${JARVIS_AUTO_TRAIN:false}")
+    private boolean autoTrain;
     private final Path datasetPath;
     private final Path modelfilePath;
     private final ObjectMapper json;
@@ -143,10 +145,10 @@ public class RealtimeModelTrainingService {
 
                 appendSample(sample);
                 int count = sampleCount.incrementAndGet();
-                log.info("Recorded real-time training sample #{} [{}] for query: '{}'", count, sampleId, query);
+                log.info("Recorded real-time training sample #{} [{}]", count, sampleId);
 
                 // 3. Trigger autonomous model rebuild / update
-                autoTrainModelInternal(false);
+                if (autoTrain) autoTrainModelInternal(false);
             } catch (Exception e) {
                 log.error("Failed to record and train on real-time data: {}", e.getMessage(), e);
             }

@@ -1,14 +1,30 @@
 # How to Run JARVIS AI & Autonomous Coding Studio
 
-This guide provides the complete, tested instructions to run the JARVIS AI workspace, autonomous coding agent, neural knowledge graph, and desktop application on Windows.
+For direct Java, npm, Ollama, PostgreSQL and Python commands, see [Run each component manually](MANUAL_RUN.md).
+
+This guide provides the complete, tested instructions to run the JARVIS AI workspace, autonomous coding agent, neural knowledge graph, desktop application, and the Personal Media Studio AI on Windows.
+
+> **💡 Note**: For the master comprehensive operational manual covering all AI models, GPU offload settings, and deep troubleshooting, see:
+> - 📖 **[RUNNING_JARVIS.md](file:///d:/Jarvis/jarvis-ai/RUNNING_JARVIS.md)** (Master System Manual)
+> - 🎨 **[MEDIA_STUDIO_GUIDE.md](file:///d:/Jarvis/jarvis-ai/MEDIA_STUDIO_GUIDE.md)** (Photo, Video & Voice Generation Guide)
 
 ---
 
-## ⚡ Quick Start: 3 Ways to Run (Web vs Desktop App)
+## ⚡ Quick Start: Master Launchers
 
-You can run JARVIS in **Web mode**, **Desktop App mode**, or **both at the same time**.
+You can run JARVIS in **Full System mode**, **Web mode**, **Desktop App mode**, or run the **Media Studio AI Engine** separately.
 
-### 1. Web Mode Only (Default Browser)
+### 1. Full System Mode (Recommended: Web UI + Media Studio GPU Engine)
+Double-click `start-all.bat` in the project root (`D:\Jarvis\jarvis-ai\start-all.bat`), or run:
+```cmd
+start-all.bat
+```
+* **PowerShell**: `powershell -File scripts/start-all.ps1`
+* **What happens**: Spawns the Media Studio GPU engine (Port `18089`) in the background, starts the Spring Boot backend on port `18080`, and opens [http://127.0.0.1:18080](http://127.0.0.1:18080) in your browser. Gives you full access to AI Chat, Coding Agent, Knowledge Graph, Photo Generation, Video Animation, and Voice Cloning.
+
+---
+
+### 2. Web Mode Only (Default Browser)
 Double-click `start-web.bat` in the project root (`D:\Jarvis\jarvis-ai\start-web.bat`), or run:
 ```cmd
 start-web.bat
@@ -18,7 +34,7 @@ start-web.bat
 
 ---
 
-### 2. Desktop Application Mode (Standalone Studio)
+### 3. Desktop Application Mode (Standalone Studio)
 Double-click `start-coding-app.bat` in the project root (`D:\Jarvis\jarvis-ai\start-coding-app.bat`), or run:
 ```cmd
 start-coding-app.bat
@@ -28,16 +44,28 @@ start-coding-app.bat
 
 ---
 
-### 3. Interactive Master Launcher (`start.bat`)
+### 4. Personal Media Studio AI Engine Only (Photo / Video / Voice)
+Double-click `start-media-studio.bat` in the project root (`D:\Jarvis\jarvis-ai\start-media-studio.bat`), or run:
+```cmd
+start-media-studio.bat
+```
+* **PowerShell**: `powershell -File scripts/start-media-studio.ps1`
+* **What happens**: Activates the isolated Python 3.11 GPU virtual environment (`.venv-media`) with PyTorch CUDA 12.4 and starts the Media Studio server on port `18089`.
+
+---
+
+### 5. Interactive Master Launcher (`start.bat`)
 Double-click `start.bat` for an interactive menu with a 5-second automatic fallback:
 ```cmd
 start.bat
 ```
 Menu options:
-- `[1]` Web Browser Mode (Default)
-- `[2]` Desktop Studio App
-- `[3]` Both Web and Desktop App (Concurrent on shared backend)
-- `[4]` Backend Console Server Only
+- `[1]` Full System: Web UI + Media Studio Engine (Recommended)
+- `[2]` Web Browser Mode (Backend + Web UI on Port 18080)
+- `[3]` Desktop Studio App (Standalone Chromium Window)
+- `[4]` Media Studio AI Engine Only (Photo/Video/Voice on Port 18089)
+- `[5]` Backend Console Server Only
+- `[6]` All Components (Web + Desktop App + Media Studio Engine)
 
 ---
 
@@ -124,4 +152,18 @@ powershell -File scripts/test-backend.ps1
 # Frontend tests (33 passed):
 cd frontend
 npm test -- --run
+cd ..
+```
+
+### Step 4: Media Studio AI Engine Verification
+```powershell
+# Run Media Studio health & zero-leak audit:
+& 'd:\Jarvis\jarvis-ai\.venv-media\Scripts\python.exe' scripts/test_media_studio.py
+
+# Run Media Studio Spring Boot integration tests:
+cd backend
+mvn.cmd test -Dtest=MediaStudioTest
+cd ..
+```
+*(For complete technical details, see [RUNNING_JARVIS.md](file:///d:/Jarvis/jarvis-ai/RUNNING_JARVIS.md) and [MEDIA_STUDIO_GUIDE.md](file:///d:/Jarvis/jarvis-ai/MEDIA_STUDIO_GUIDE.md))*
 ```

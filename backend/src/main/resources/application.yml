@@ -21,8 +21,8 @@ jarvis:
   chat-model: ${JARVIS_CHAT_MODEL:qwen3:1.7b}
   embedding-model: ${JARVIS_EMBEDDING_MODEL:all-minilm:22m}
   embedding-dimensions: ${JARVIS_EMBEDDING_DIMENSIONS:384}
-  context-length: ${JARVIS_CONTEXT_LENGTH:8192}
-  output-tokens: ${JARVIS_OUTPUT_TOKENS:4096}
+  context-length: ${JARVIS_CONTEXT_LENGTH:2048}
+  output-tokens: ${JARVIS_OUTPUT_TOKENS:384}
   concurrency: ${JARVIS_CONCURRENCY:1}
   connect-timeout: 3s
   response-timeout: ${JARVIS_RESPONSE_TIMEOUT:120s}
@@ -34,6 +34,15 @@ jarvis:
       headless: ${JARVIS_CHROMIUM_HEADLESS:true}
       timeout-ms: ${JARVIS_CHROMIUM_TIMEOUT_MS:15000}
 logging:
+  pattern:
+    console: '%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n'
+  file:
+    name: ${JARVIS_LOG_FILE:logs/jarvis.log}
+  logback:
+    rollingpolicy:
+      max-file-size: ${JARVIS_LOG_MAX_FILE_SIZE:10MB}
+      max-history: ${JARVIS_LOG_MAX_HISTORY:7}
+      total-size-cap: ${JARVIS_LOG_TOTAL_SIZE_CAP:70MB}
   level:
     root: INFO
     org.springframework.ai: WARN

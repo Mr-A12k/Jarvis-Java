@@ -422,7 +422,7 @@ public class DesktopSystemService {
         String clean = target.replaceAll("\\b(?:app|application|applications|appliation|browser|software|tool|tools|please|now|for me|called|named|the|a|an|my)\\b", "").trim();
         if (clean.isEmpty()) clean = target;
 
-        log.info("Launching desktop application for query: '{}' (clean: '{}')", target, clean);
+        log.info("Launching approved desktop application");
 
         // Check if query is generic catalog request (e.g. "open application", "open applications", "desktop tools")
         if (isGenericAppTarget(clean)) {
@@ -653,7 +653,7 @@ public class DesktopSystemService {
             return new DesktopActionResponse(false, "launch", clean,
                     "Could not find or launch application: " + clean, Map.of());
         } catch (Exception e) {
-            log.error("Failed to launch application {}", rawTarget, e);
+            log.error("Failed to launch application ({})", e.getClass().getSimpleName());
             return new DesktopActionResponse(false, "launch", rawTarget,
                     "Encountered an issue attempting to open " + rawTarget + ": " + e.getMessage(), Map.of());
         }
@@ -668,7 +668,7 @@ public class DesktopSystemService {
         String clean = target.replaceAll("\\b(?:app|application|browser|software|tool|please|now|for me|the|window)\\b", "").trim();
         if (clean.isEmpty()) clean = target;
 
-        log.info("Closing desktop application for query: '{}' (clean: '{}')", target, clean);
+        log.info("Closing approved desktop application");
 
         boolean isOpenRef = clean.equals("it") || clean.equals("this") || clean.contains("opened")
                 || clean.contains("open") || clean.equals("application") || clean.equals("app")
@@ -795,7 +795,7 @@ public class DesktopSystemService {
                         "Could not find an active process for " + appDisplayName + " to close.", Map.of("app", appDisplayName));
             }
         } catch (Exception e) {
-            log.error("Failed to close application {}", rawTarget, e);
+            log.error("Failed to close application ({})", e.getClass().getSimpleName());
             return new DesktopActionResponse(false, "close", rawTarget,
                     "Encountered an issue attempting to close " + rawTarget + ": " + e.getMessage(), Map.of());
         }
@@ -1190,7 +1190,7 @@ public class DesktopSystemService {
         try {
             new ProcessBuilder("cmd", "/c", cmd).start();
         } catch (Exception e) {
-            log.error("Failed to execute cmd: {}", cmd, e);
+            log.error("Failed to execute command ({})", e.getClass().getSimpleName());
         }
     }
 

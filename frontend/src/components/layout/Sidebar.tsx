@@ -2,6 +2,7 @@ import { memo } from "react";
 import {
   Bookmark,
   CalendarClock,
+  Clapperboard,
   Clock,
   Code2,
   Database,
@@ -11,7 +12,7 @@ import {
   Laptop,
   LogOut,
   MessageSquare,
-  Plus,
+  SquarePen, Layers, PanelLeft,
   ScanFace,
   Share2,
   ShieldAlert,
@@ -26,6 +27,8 @@ import type { ActiveView } from "@/types/navigation";
 interface SidebarProps {
   activeView: ActiveView;
   onSelectView: (view: ActiveView) => void;
+  recent: React.ReactNode;
+  collapse: () => void;
   onNewChat: () => void;
   connected: boolean;
   busy: boolean;
@@ -80,7 +83,7 @@ function NavItem({
 const Sidebar = memo(function Sidebar({
   activeView,
   onSelectView,
-  onNewChat,
+  onNewChat, recent, collapse,
   connected,
   busy,
   voiceBusy,
@@ -99,14 +102,10 @@ const Sidebar = memo(function Sidebar({
       aria-label="Main navigation"
     >
       {/* ── Brand ── */}
-      <a className="brand" href="/" aria-label="JARVIS home">
-        <div className="brand-mark">J</div>
-        <div className="brand-text-wrap">
-          <span className="brand-text">JARVIS</span>
-          <span className="brand-sub">Personal AI</span>
-        </div>
-      </a>
-
+      <div className="rail-head">
+        <span>J</span>
+        <button type="button" onClick={collapse} aria-label="Close sidebar"><PanelLeft size={19}/></button>
+      </div>
       {/* ── New Chat ── */}
       <button
         className="new-chat"
@@ -114,7 +113,7 @@ const Sidebar = memo(function Sidebar({
         onClick={onNewChat}
         title="Start a new conversation"
       >
-        <Plus size={16} />
+        <SquarePen size={19} />
         <span>New chat</span>
       </button>
 
@@ -130,7 +129,9 @@ const Sidebar = memo(function Sidebar({
       </button>
 
       {/* ── Section: (no caption) ── */}
-      <nav className="nav-section" aria-label="Main">
+      <details className="rail-tools">
+        <summary><Layers size={19}/> Tools</summary>
+        <nav className="nav-section" aria-label="Main">
         <NavItem
           view="assistant"
           activeView={activeView}
@@ -147,6 +148,15 @@ const Sidebar = memo(function Sidebar({
           label="Voice & Personas"
           disabled={disabledActions}
           title="Voice & Personas"
+        />
+        <NavItem
+          view="media_studio"
+          activeView={activeView}
+          onClick={() => onSelectView("media_studio")}
+          icon={<Clapperboard size={16} />}
+          label="Media Studio"
+          disabled={disabledActions}
+          title="Media Studio (Photo, Video & Voice)"
         />
         <NavItem
           view="desktop"
@@ -264,6 +274,8 @@ const Sidebar = memo(function Sidebar({
         />
       </nav>
 
+      </details>
+      {recent}
       {/* ── Pending Approvals badge ── */}
       {pendingChallengeCount > 0 && (
         <button
@@ -296,16 +308,6 @@ const Sidebar = memo(function Sidebar({
 
       {/* ── Spacer ── */}
       <div className="sidebar-spacer" aria-hidden="true" />
-
-      {/* ── Local-by-design note ── */}
-      <div className="sidebar-note">
-        <ShieldCheck size={16} />
-        <strong>Local by design.</strong>
-        <p>
-          Answers run locally. Web search sends your current question to
-          DuckDuckGo when enabled.
-        </p>
-      </div>
 
       {/* ── Bottom: user + disconnect ── */}
       <div className="sidebar-bottom">

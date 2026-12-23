@@ -3,7 +3,6 @@ package com.jarvis.web;
 import com.jarvis.chat.*;
 import com.jarvis.common.ApiErrors;
 import com.jarvis.knowledge.KnowledgeService;
-import com.jarvis.knowledge.LearnedKnowledge;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.util.List;
@@ -20,7 +19,6 @@ import reactor.core.publisher.*;
 public class WebController {
     private final WebSearch search;
     private final ChatService chat;
-    private final KnowledgeService knowledgeService;
 
     public WebController(WebSearch search, ChatService chat) {
         this(search, chat, null);
@@ -30,7 +28,6 @@ public class WebController {
     public WebController(WebSearch search, ChatService chat, @Autowired(required = false) KnowledgeService knowledgeService) {
         this.search = search;
         this.chat = chat;
-        this.knowledgeService = knowledgeService;
     }
 
     public record Request(
@@ -66,54 +63,16 @@ public class WebController {
 
     @PostMapping(value="/stream", produces=MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<Data>> stream(@Valid @RequestBody Request request) {
-        String resolvedQuery = ChatController.resolveContextualQuery(request.message(), request.history());
+        String resolvedQuery = ResearchQuery.resolve(new ChatRequest(request.message(), request.history()), true).text();
         var fact = new LocalFacts().answer(resolvedQuery);
         if (fact.isPresent()) {
             return Flux.just(event("delta", new Data(fact.get(), null, null, null)), event("done", new Data(null, null, null, null)));
         }
 
-        // 1. Check if JARVIS already researched and learned this from the internet previously
-        if (knowledgeService != null) {
-            Optional<LearnedKnowledge> recalled = knowledgeService.recall(resolvedQuery);
-            if (recalled.isPresent()) {
-                boolean isTamil = PromptFactory.isTamil(resolvedQuery);
-                String recalledText = knowledgeService.formatRecalledAnswer(recalled.get(), isTamil);
-                return Flux.just(
-                        event("delta", new Data(recalledText, null, null, null)),
-                        event("done", new Data(null, null, null, null))
-                );
-            }
-        }
-
-        // 2. Perform fresh Internet Research
-        return search.search(resolvedQuery)
-                .flatMap(sources -> new LocalWebDecision(chat).select(resolvedQuery, sources))
-                .flatMapMany(sources -> {
-                    var first = Flux.just(event("sources", new Data(null, sources, null, null)));
-                    if (sources.isEmpty()) {
-                        return first.concatWith(Flux.just(
-                                event("delta", new Data("No verified web search evidence was found for this query.", null, null, null))
-                        ));
-                    }
-
-                    // Keep snippets within the small local model's conservative UTF-8 budget.
-                    String context = LocalWebDecision.context(sources, 320);
-                    StringBuilder answerBuffer = new StringBuilder();
-
-                    return first.concatWith(
-                            chat.stream(new ChatRequest(resolvedQuery, request.history()), context)
-                                    .doOnNext(answerBuffer::append)
-                                    .map(text -> event("delta", new Data(text, null, null, null)))
-                                    .doFinally(signal -> {
-                                        // 3. Automatically learn and commit the newly synthesized answer to long-term memory!
-                                        if (knowledgeService != null && !answerBuffer.isEmpty() && !sources.isEmpty()) {
-                                            List<String> urls = sources.stream().map(WebSearch.Source::url).filter(Objects::nonNull).toList();
-                                            String lang = PromptFactory.isTamil(resolvedQuery) ? "ta" : "en";
-                                            knowledgeService.learn(resolvedQuery, answerBuffer.toString(), urls, lang);
-                                        }
-                                    })
-                    );
-                })
+        return GroundedResearch.retrieve(search, chat, resolvedQuery)
+                .flatMapMany(sources -> Flux.just(event("sources", new Data(null, sources, null, null)))
+                        .concatWith(GroundedResearch.answer(chat, resolvedQuery, sources)
+                                .map(text -> event("delta", new Data(text, null, null, null)))))
                 .concatWithValues(event("done", new Data(null, null, null, null)))
                 .onErrorResume(error -> {
                     var safe = ApiErrors.modelError(error);

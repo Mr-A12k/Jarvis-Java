@@ -13,20 +13,18 @@ public class LocalWebDecision {
     public LocalWebDecision(ChatService chat) { this.chat=chat; }
     public Mono<List<WebSearch.Source>> select(String question,List<WebSearch.Source> sources) {
         if(sources.isEmpty()) return Mono.just(List.of());
-        List<WebSearch.Source> relevant = sources.stream()
-                .filter(s -> isSourceRelevant(question, s))
-                .toList();
+        List<WebSearch.Source> relevant = rank(question, sources);
         if(relevant.isEmpty()) return Mono.just(List.of());
 
-        String evidence=context(relevant,160);
-        var request=new ChatRequest("Select up to 2 relevant source IDs for this question. Output ONLY IDs like 1,2 or NONE. Question: "+question,List.of());
+        String evidence=context(relevant,380);
+        var request=new ChatRequest("Select up to 2 source IDs whose excerpts directly answer the question. If none answer it, output NONE. Output ONLY IDs like 1,2 or NONE. Question: "+question,List.of());
         return chat.stream(request,evidence).collectList().map(parts -> {
             try {
                 return parse(String.join("",parts),relevant);
             } catch (Exception e) {
                 return relevant.stream().limit(2).toList();
             }
-        });
+        }).onErrorReturn(relevant.stream().limit(2).toList());
     }
 
     private static final Set<String> STOP_AND_GENERIC_WORDS = Set.of(
@@ -37,34 +35,63 @@ public class LocalWebDecision {
             "official", "tutorial", "guide", "docs", "documentation", "reference",
             "manual", "example", "examples", "code", "learn", "learning",
             "latest", "recent", "new", "update", "updates", "today", "yesterday",
+            "your", "give", "movie", "film", "review", "plot", "story", "hero", "does", "did",
+            "do", "has", "have", "had", "which", "than", "then", "he", "she", "his",
+            "her", "him", "its", "it", "there", "after", "before", "right", "week", "more", "details", "regarding", "many", "much", "long", "far", "could", "would", "should",
             "tomorrow", "best", "top", "question", "info", "information"
     );
 
-    public static boolean isSourceRelevant(String question, WebSearch.Source source) {
-        if (question == null || source == null) return false;
-        String[] qTokens = question.toLowerCase(Locale.ROOT).split("[^a-zA-Z0-9\\u0B80-\\u0BFF]+");
-        List<String> specificKeywords = new ArrayList<>();
-        for (String t : qTokens) {
-            if (t.length() >= 2 && !STOP_AND_GENERIC_WORDS.contains(t)) {
-                specificKeywords.add(t);
-            }
+    static Set<String> terms(String value) {
+        var terms = new LinkedHashSet<String>();
+        for (String word : value.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{M}\\d]+")) {
+            if (!word.isEmpty() && !STOP_AND_GENERIC_WORDS.contains(word)) terms.add(switch (word) {
+                case "wrote", "written", "author" -> "write";
+                case "landed", "landing" -> "land";
+                default -> word;
+            });
         }
-        // If query only contains generic/stop words (e.g. mock test queries like 'question'), accept sources
-        if (specificKeywords.isEmpty()) return true;
-
-        String combined = (
-                (source.title() != null ? source.title() : "") + " " +
-                (source.snippet() != null ? source.snippet() : "") + " " +
-                (source.url() != null ? source.url() : "")
-        ).toLowerCase(Locale.ROOT);
-
-        for (String kw : specificKeywords) {
-            if (combined.contains(kw)) {
-                return true;
-            }
-        }
-        return false;
+        return terms;
     }
+
+    private static int score(String question, WebSearch.Source source) {
+        if (source == null || source.snippet() == null || source.snippet().isBlank()) return -1;
+        var keys = new ArrayList<>(terms(question));
+        if (keys.isEmpty()) return 0;
+        var title = terms(Objects.toString(source.title(), ""));
+        var words = terms(source.snippet());
+        words.addAll(title);
+        int hits = 0, titleHits = 0;
+        for (int i = 0; i < keys.size(); i++) {
+            String word = keys.get(i);
+            if (words.contains(word)) {
+                hits++;
+                if (title.contains(word)) titleHits++;
+            } else if (i + 1 < keys.size() && words.contains(word + keys.get(i + 1))) {
+                hits += 2;
+                i++;
+            } else if (word.matches("\\d+")) return -1;
+        }
+        int needed = keys.size() < 3 ? keys.size() : Math.max(2, (keys.size() + 1) / 2);
+        if (hits < needed) return -1;
+        return 4 * hits + titleHits;
+    }
+
+    public static boolean isSourceRelevant(String question, WebSearch.Source source) {
+        return question != null && score(question, source) >= 0;
+    }
+
+    public static List<WebSearch.Source> rank(String question, List<WebSearch.Source> sources) {
+        var seen = new HashSet<String>();
+        var ranked = sources.stream().filter(s -> isSourceRelevant(question, s))
+                .sorted(Comparator.comparingInt((WebSearch.Source s) -> score(question, s)).reversed())
+                .filter(s -> s.url() != null && s.url().matches("https?://[^\\s<>]+"))
+                .filter(s -> seen.add(s.url().replaceFirst("#.*$", "")))
+                .limit(3).toList();
+        var numbered = new ArrayList<WebSearch.Source>();
+        for (var s : ranked) numbered.add(new WebSearch.Source(numbered.size()+1, Objects.toString(s.title(), ""), s.url(), s.snippet()));
+        return numbered;
+    }
+
     static List<WebSearch.Source> parse(String answer,List<WebSearch.Source> sources) {
         String value = answer != null ? answer.replaceAll("<think>[\\s\\S]*?</think>", "").strip() : "";
         if(value.equalsIgnoreCase("NONE")) return List.of();

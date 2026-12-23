@@ -222,9 +222,9 @@ class ChatRealTimeSearchTest {
         when(files.state()).thenReturn(new LocalFiles.State(List.of(), "", "1"));
         when(settings.chatModel()).thenReturn("qwen3:1.7b");
 
-        var sources = List.of(new WebSearch.Source(1, "Filmibeat Tamil OTT", "https://filmibeat.com/tamil-ott", "New OTT Releases This Week In Tamil 2026"));
+        var sources = List.of(new WebSearch.Source(1, "Filmibeat Tamil OTT", "https://filmibeat.com/tamil-ott", "New OTT Releases This Week In Tamil 2026: Amaran on Netflix"));
         when(webSearch.search(anyString())).thenReturn(Mono.just(sources));
-        when(chat.stream(any(), anyString())).thenReturn(Flux.just("1"), Flux.just("Here are this week's releases: 1. Amaran on Netflix."));
+        when(chat.stream(any(), anyString())).thenReturn(Flux.just("1"), Flux.just("Amaran on Netflix [1]"));
 
         var controller = new ChatController(chat, settings, files, db, knowledgeService, webSearch);
 
@@ -239,7 +239,7 @@ class ChatRealTimeSearchTest {
                 })
                 .assertNext(e -> {
                     assertThat(e.event()).isEqualTo("delta");
-                    assertThat(e.data().text()).contains("Verified Sources");
+                    assertThat(e.data().text()).contains("**Sources**", "https://filmibeat.com/tamil-ott");
                 })
                 .assertNext(e -> assertThat(e.event()).isEqualTo("done"))
                 .verifyComplete();

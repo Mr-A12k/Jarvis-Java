@@ -338,7 +338,8 @@ public class VisionService {
     public void refreshInstalledModelsAsync() {
         lastModelCheckTime = System.currentTimeMillis();
         http.get().uri("/api/tags").retrieve().bodyToMono(JsonNode.class)
-                .doOnNext(body -> {
+                .timeout(java.time.Duration.ofSeconds(5))
+                .subscribe(body -> {
                     if (body.path("models").isArray()) {
                         Set<String> fresh = ConcurrentHashMap.newKeySet();
                         for (JsonNode m : body.path("models")) {
@@ -348,8 +349,6 @@ public class VisionService {
                         installedModels.clear();
                         installedModels.addAll(fresh);
                     }
-                })
-                .doOnError(e -> log.debug("VisionService: Failed to refresh Ollama models: {}", e.getMessage()))
-                .subscribe();
+                }, error -> log.debug("Ollama model discovery unavailable ({})", error.getClass().getSimpleName()));
     }
 }

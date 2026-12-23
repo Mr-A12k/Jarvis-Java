@@ -141,7 +141,7 @@ public class LocalFiles {
         var documents = state().documents();
         if (path != null && documents.stream().noneMatch(d -> d.path().equals(path)))
             throw bad("The selected file is not indexed. Reload the indexed files and select again.");
-        Set<String> terms=new HashSet<>(Arrays.asList(question.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+"))); terms.removeIf(t -> t.length()<3);
+        Set<String> terms=searchTerms(question);
         record Ranked(Hit hit,int score) {}
         var hits=new ArrayList<Ranked>();
         for(var saved:documents) {
@@ -150,14 +150,43 @@ public class LocalFiles {
                 var current=read(saved.path()); // Always use current bytes; deleted files never remain evidence.
                 String[] lines=current.content().split("\\R");
                 for(int i=0;i<lines.length;i++) {
-                    String text=lines[i]; int score=0; String lower=text.toLowerCase(Locale.ROOT);
-                    for(String term:terms) if(lower.contains(term)) score++;
-                    if(score>0) hits.add(new Ranked(new Hit(current.path()+":"+(i+1),clip(text,220)),score));
+                    String text=lines[i];
+                    Set<String> matched=searchTerms(text);
+                    matched.retainAll(terms);
+                    if(!matched.isEmpty()) hits.add(new Ranked(new Hit(current.path()+":"+(i+1),
+                            excerpt(text,matched)),matched.size()));
                 }
             } catch(IOException | ApiException e) { /* Unavailable evidence is not used. */ }
         }
         return hits.stream().sorted(Comparator.comparingInt(Ranked::score).reversed()).limit(3).map(Ranked::hit).toList();
     }
+    static Set<String> searchTerms(String text) {
+        var terms = new HashSet<>(Arrays.asList(text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{M}\\p{N}]+")));
+        terms.removeAll(Set.of("", "a", "an", "the", "and", "in", "to", "for", "of", "on", "my", "is",
+                "are", "did", "was", "were", "what", "where", "when", "why", "who", "how", "this", "that",
+                "tell", "me", "from", "file", "please", "find", "does", "about", "show"));
+        return terms;
+    }
+
+    static String excerpt(String text, Set<String> terms) {
+        var tokens = java.util.regex.Pattern.compile("[\\p{L}\\p{M}\\p{N}]+").matcher(text);
+        int start = 0;
+        while (tokens.find()) {
+            if (terms.contains(tokens.group().toLowerCase(Locale.ROOT))) {
+                start = Math.max(0, tokens.start() - 50);
+                break;
+            }
+        }
+        return clip(text.substring(start), 320);
+    }
+
+    /** Vector indexes can outlive an edit, deletion or removal from the file list. */
+    synchronized boolean currentChunk(String path, String chunk) throws IOException {
+        if (chunk == null || chunk.isBlank() || state().documents().stream().noneMatch(d -> d.path().equals(path)))
+            return false;
+        return read(path).content().replaceAll("\\R", "\n").contains(chunk);
+    }
+
     public synchronized Proposal propose(String path,String expected,String content) throws IOException {
         requireEditable(path);
         if(content==null || content.getBytes(StandardCharsets.UTF_8).length>16000 || content.indexOf('\0')>=0) throw bad("Proposed text must be under 16 KB.");

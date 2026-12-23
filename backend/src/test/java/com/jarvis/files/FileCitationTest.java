@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.*;
 class FileCitationTest {
     private final List<LocalFiles.Hit> hits=List.of(new LocalFiles.Hit("doc.pdf:1","Access code: COPPER-936."));
     @Test void missingOrInvalidCitationsUseExcerptsRatherThanInventedClaims() {
-        for(String answer:List.of("This grants administrator access.","Administrator access [2]","Administrator access [0]","Administrator access [999999999999999999]")) {
+        for(String answer:List.of("Administrator access [1]","This grants administrator access.","Administrator access [2]","Administrator access [0]","Administrator access [999999999999999999]")) {
             assertThat(FileController.checkedAnswer(answer,hits)).contains("COPPER-936","[1]").doesNotContain("Administrator","grants");
         }
     }

@@ -11,6 +11,7 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 
 @RestControllerAdvice
 public class ApiErrors {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ApiErrors.class);
     public record ErrorBody(String code, String message) {}
     public static ApiException modelError(Throwable error) {
         if (error instanceof ApiException known) return known;
@@ -25,6 +26,14 @@ public class ApiErrors {
     ResponseEntity<ErrorBody> invalid(Exception e) { return ResponseEntity.badRequest().body(new ErrorBody("INVALID_REQUEST", "Check required fields, value types and size limits for this request.")); }
     @ExceptionHandler(DataBufferLimitException.class)
     ResponseEntity<ErrorBody> tooLarge(Exception e) { return ResponseEntity.status(413).body(new ErrorBody("REQUEST_TOO_LARGE", "Request body exceeds size limits.")); }
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    ResponseEntity<ErrorBody> status(org.springframework.web.server.ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).body(new ErrorBody("REQUEST_FAILED",
+            error.getStatusCode().is5xxServerError() ? "Service unavailable. Check your local configuration." : "Request rejected. Review the submitted values."));
+    }
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ErrorBody> unexpected(Exception e) { return ResponseEntity.internalServerError().body(new ErrorBody("INTERNAL_ERROR", "The request failed. Retry or check the local service.")); }
+    ResponseEntity<ErrorBody> unexpected(Exception e) {
+        LOG.error("Unhandled API failure type={}", e.getClass().getName());
+        return ResponseEntity.internalServerError().body(new ErrorBody("INTERNAL_ERROR", "The request failed. Retry or check the local service."));
+    }
 }
